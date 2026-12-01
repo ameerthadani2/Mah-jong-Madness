@@ -16,6 +16,7 @@ import {
   type GameState,
   type ReasonParams,
 } from '../src/index';
+import { testLimit } from './helpers/timing';
 
 /** Option names i18n-js reads itself; a param with one of these names would change the lookup. */
 const I18N_RESERVED = ['scope', 'defaultValue', 'defaults', 'locale', 'missingBehavior'];
@@ -126,5 +127,5 @@ describe('engine reason keys', () => {
       expect(seen, k).toContain(k);
     }
     expect(seen.size).toBeGreaterThan(30);
-  }, 180_000);
+  }, testLimit(180_000));
 });

@@ -40,6 +40,7 @@ import { DAILY_CACHE_SIZE, dailyPuzzleCache, RUSH_ACCURATE_PACE_MS, RUSH_ACCURAT
 import { createMemoryRepos, createPgRepos, type Repos } from '../src/repos';
 import { RoomRegistry } from '../src/rooms';
 import { PEPPER, request } from './helpers';
+import { testLimit } from './limits';
 
 const PG_URL = process.env.DATABASE_URL_TEST?.trim();
 const DAY = 86_400_000;
@@ -157,7 +158,7 @@ const ADMIN = 'admin-token-for-puzzle-tests';
 // These tests play whole daily and Rush runs through the API, making each puzzle up to three times (served, judged,
 // and here to answer it). Since hard discard puzzles must beat the rules of thumb (about 20 ms each to make, against
 // 7 ms before), several take 4 to 6 s on Postgres or on a busy machine, past the 5 s default; 30 s still catches a hang.
-const API_RUN_MS = 30_000;
+const API_RUN_MS = testLimit(30_000);
 
 function contract(name: string, repos: () => Repos) {
   describe(name, { timeout: API_RUN_MS }, () => {
@@ -657,7 +658,7 @@ function contract(name: string, repos: () => Repos) {
       // Six runs of about 55 answers, each puzzle made three times (served, judged, and here to answer it): about 4 s in
       // memory and 4.5 to 5.2 s on Postgres since hard discard puzzles beat the sets-first read too (about 20 ms each,
       // on average, against 7 ms; 2.7 and 4.2 s before), past the 5 s default.
-    }, 30_000);
+    }, testLimit(30_000));
 
     it("holds the eighth assessment's paced script, which slows on hard puzzles and stops at 34 solved, and ranks the simulated honest players", async () => {
       const f = fixture(repos());
@@ -692,7 +693,7 @@ function contract(name: string, repos: () => Repos) {
       const top = await play(best, (i) => (i < 5 ? 2500 + rand() * 3500 : i < 15 ? 4000 + rand() * 5000 : 6000 + rand() * 7000), () => false);
       expect(top).toMatchObject({ ranked: true, held: false });
       expect(top.solved as number).toBeLessThanOrEqual(RUSH_HOLD_SOLVED);
-    }, 30_000);
+    }, testLimit(30_000));
 
     it('verifies a hard daily puzzle and the hard value and defence puzzles of a Rush run by regenerating them', async () => {
       const f = fixture(repos());

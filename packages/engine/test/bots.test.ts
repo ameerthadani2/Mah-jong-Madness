@@ -5,6 +5,7 @@ import { coachAction, currentShanten } from '../src/bot';
 import { differingHands, GATE_CHANGE_ADVICE, GATE_HANDS, GATE_MAX_DROP, gateFailures, standing, summarise, termsVerdict, type GateReference } from './helpers/gate';
 import { replayReference, type ReferenceFile } from './helpers/reference';
 import { discard, offers, setup, tileTotal } from './helpers/state';
+import { testLimit } from './helpers/timing';
 
 interface Tally {
   seatHands: number;
@@ -244,7 +245,7 @@ describe('bot decisions', () => {
       }
     }
     expect(decisions).toBeGreaterThan(300);
-  }, 60_000);
+  }, testLimit(60_000));
 
   it('Club, as East-round dealer, keeps a lone 東 and throws a lone 北 whatever its random band picks', () => {
     // From the bots assessment probe (coach_dealer / defense2): Club threw 東 first in 8 of 60 deals.
@@ -274,7 +275,7 @@ describe('Pro regression gate (recorded decisions)', () => {
     expect(r.claims).toBeGreaterThan(40);
     expect(r.agree / r.decisions).toBeGreaterThanOrEqual(0.97);
     expect(r.claimsKept / r.claims).toBeGreaterThanOrEqual(0.95);
-  }, 60_000);
+  }, testLimit(60_000));
 
   it('fails when the Pro claim threshold is set back to the old value (the regression that made Pro lose to Club)', () => {
     const old = BOT_WEIGHTS.proConcealedShanten;
@@ -285,7 +286,7 @@ describe('Pro regression gate (recorded decisions)', () => {
     } finally {
       BOT_WEIGHTS.proConcealedShanten = old;
     }
-  }, 60_000);
+  }, testLimit(60_000));
 });
 
 describe('bot strength gate (the per-hand reference of `npm run sim -- --gate`)', () => {
@@ -404,14 +405,14 @@ describe('bot strength ladder (fixed seeds)', () => {
     const { test: beginner, club } = ladder('beginner', 80);
     expect(winRate(club)).toBeGreaterThan(winRate(beginner) + 0.1);
     expect(beginner.wins).toBeGreaterThan(0);
-  }, 120_000);
+  }, testLimit(120_000));
 
   it('four Beginners still finish most hands with a win', () => {
     const hands = 60;
     let draws = 0;
     for (let h = 0; h < hands; h++) if (playHand(newGame(`beg4-${h}`), ['beginner', 'beginner', 'beginner', 'beginner']).result!.type !== 'win') draws++;
     expect(draws / hands).toBeLessThan(0.5);
-  }, 120_000);
+  }, testLimit(120_000));
 
   it('Beginner is clearly behind Club in a paired comparison on the same seeds', () => {
     // Pro against Club is gated by the recorded-decision replay above and by `npm run sim -- --gate`
@@ -420,7 +421,7 @@ describe('bot strength ladder (fixed seeds)', () => {
     const { mean, se } = pairedLadder('beginner', 120, 'paired');
     expect(se).toBeGreaterThan(0);
     expect(mean + 1.96 * se).toBeLessThan(0);
-  }, 120_000);
+  }, testLimit(120_000));
 
   it('no skill ever makes an illegal move or loses a tile', () => {
     const lineups: BotSkill[][] = [
@@ -438,5 +439,5 @@ describe('bot strength ladder (fixed seeds)', () => {
       if (s.result!.type === 'win') wins++;
     }
     expect(wins).toBeGreaterThan(100);
-  }, 120_000);
+  }, testLimit(120_000));
 });

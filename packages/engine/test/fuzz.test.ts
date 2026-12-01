@@ -21,6 +21,7 @@ import {
   type RuleSet,
 } from '../src/index';
 import { tileTotal } from './helpers/state';
+import { testLimit } from './helpers/timing';
 
 const NUMERIC_KEYS = Object.keys(RULE_LIMITS) as Array<keyof typeof RULE_LIMITS>;
 const BOOLEAN_KEYS = ['drawKeepsDealer', 'allowChi', 'multipleWinners', 'passRule', 'noFlowerTai'] as const;
@@ -113,5 +114,5 @@ describe('rule-set fuzzing', () => {
     expect(hands).toBe(target);
     expect(deadWalls.has(0) && deadWalls.has(32)).toBe(true);
     // About 12 s on its own; room for the coverage run (`npm run coverage`), which runs the engine about four times slower.
-  }, 120_000);
+  }, testLimit(120_000));
 });

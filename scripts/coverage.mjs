@@ -21,7 +21,11 @@ const WORKSPACES = [
 const rows = [];
 let failed = false;
 const resultsOf = (i) => join(tmpdir(), `mjm-coverage-${process.pid}-${i}.json`);
-const firstLine = (s) => (String(s ?? '').split('\n').find((l) => l.trim()) ?? '').trim().slice(0, 200);
+/** The line of an error that says what went wrong. Vitest's JSON gives a time-out only as its STACK_TRACE_ERROR placeholder. */
+const firstLine = (s) => {
+  const line = (String(s ?? '').split('\n').find((l) => l.trim()) ?? '').trim();
+  return line.includes('STACK_TRACE_ERROR') ? 'timed out (it ran past its time limit)' : line.slice(0, 200);
+};
 /** The tests a run failed, from its JSON results (vitest and jest write the same shape). */
 function failing(file) {
   let res;

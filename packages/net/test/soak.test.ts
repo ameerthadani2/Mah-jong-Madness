@@ -14,7 +14,7 @@
 import { describe, expect, it } from 'vitest';
 import { chooseAction, legalActions, withRules, type RuleSet } from '@mjm/engine';
 import { caveatKey, LoopbackHub, TableClient, TableHost, type ClientState, type HostMessage, type Link, type SerializedClient, type SerializedHost } from '../src/index';
-import { seededDeals } from './support';
+import { seededDeals, testLimit } from './support';
 
 seededDeals(7);
 
@@ -439,5 +439,5 @@ describe('soak: honest tables over a bad network', () => {
     // The common reasons for an amber hand all came up. (The rarer ones, a seat that joined mid-hand
     // and turns replayed after a crash, come up in most runs but are pinned down in their own tests.)
     for (const k of ['standIn', 'linkLost', 'restarted', 'away', 'gap', 'appRestart']) expect(caveats.get(k) ?? 0, `caveat ${k}`).toBeGreaterThan(0);
-  }, 600_000);
+  }, testLimit(600_000));
 });

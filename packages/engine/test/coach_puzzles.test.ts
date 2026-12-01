@@ -29,6 +29,7 @@ import {
   type Suit,
 } from '../src/index';
 import { setup } from './helpers/state';
+import { testLimit } from './helpers/timing';
 
 const TRADES = ['hint.discard.flush', 'hint.discard.keepValue', 'hint.discard.safer'];
 const isTrade = (key: string) => TRADES.some((t) => key === t || key === `${t}Ready`);
@@ -87,7 +88,7 @@ describe('the coach and the discard puzzles', () => {
     for (const p of [...dailies, ...hard]) check(p);
     // The set holds trades (nine flush hands among the dailies and four among the hard puzzles when this test was written), so the check is not empty.
     expect(traded).toBeGreaterThan(0);
-  }, 60_000);
+  }, testLimit(60_000));
 
   it('names the flush it goes for, in both languages (the hand of the challenger\'s example, the daily of 6 May 2027 as it was)', () => {
     const p = discardAnalysis(kindsFromString('66p 789p 123s 3s 56s 99s CC FF'));

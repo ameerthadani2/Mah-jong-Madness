@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyAction, chooseAction, coachAction, formatEngineReason, hintFor, kindOf, legalActions, newGame, NUM_PLAY_KINDS, reviewHand, matchSnapshot, shantenAfterClaim, unseenCounts, type Action, type GameState } from '../src/index';
+import { testLimit } from './helpers/timing';
 
 function advanceToClaim(seed: string, pred: (s: GameState) => boolean): GameState | null {
   let s = newGame(seed);
@@ -119,7 +120,7 @@ describe('coach accuracy', () => {
       }
     }
     expect(cases).toBeGreaterThan(0);
-  }, 60_000); // sixty full hands with a hint at every kong: seconds on a busy machine, so no default 5 s limit
+  }, testLimit(60_000)); // sixty full hands with a hint at every kong: seconds on a busy machine, so no default 5 s limit
 
   it('review explains a discard win as a win', () => {
     let found = false;

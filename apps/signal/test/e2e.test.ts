@@ -12,6 +12,7 @@ import { SessionService } from '../src/auth';
 import { LIMITS, loadConfig } from '../src/config';
 import { createRepos, type RepoHandle } from '../src/repos';
 import { createSignalServer, type SignalServer, type SignalServerOptions } from '../src/server';
+import { testLimit } from './limits';
 
 const PEPPER = 'e2e-pepper-0123456789abcdef';
 /** A provider configured with no keys: it shows up in /api/config, and every token for it fails. */
@@ -212,7 +213,7 @@ describe('game server end to end', () => {
       expect(c.state.auditFailures).toEqual([]);
       expect(c.state.auditStatus).not.toBe('failed');
     }
-  }, 60_000);
+  }, testLimit(60_000));
 
   it('keeps non-members out of club tables, over the socket and the API', async () => {
     // The owner opens two tables in a row; each costs the account's create allowance (one per 10 s), so the server's clock moves on between them.

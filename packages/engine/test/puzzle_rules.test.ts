@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { timeBound } from './helpers/timing';
+import { testLimit, timeBound } from './helpers/timing';
 import { DISCARD_RULES, fewestStepsThenNeighbours, neighbourWeightRules, setsFirstRules, type DiscardRule } from './helpers/discardRules';
 import {
   ANSWER_DEPTH_SHARE,
@@ -201,6 +201,6 @@ describe('easy and medium discard drills stay as recorded', () => {
       const recorded = all.map(({ reasonKey: _k, explanation: _e, explanationZh: _z, ...rest }) => rest);
       expect(sha256Hex(JSON.stringify(recorded))).toBe(pinned[d]);
       // 120 medium puzzles walk to their depth: a few seconds, past the default 5 s when the machine is busy.
-    }, 30_000);
+    }, testLimit(30_000));
   }
 });

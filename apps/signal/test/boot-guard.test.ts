@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, missingProductionEnv, missingProductionEnvMessage, storeConfigWarning, weakPepperMessage, weakPepperProblems } from '../src/config';
 import { hostLockTarget, isPooledDatabase } from '../src/db';
+import { testLimit } from './limits';
 
 const ROOT = join(__dirname, '..');
 
@@ -47,12 +48,12 @@ describe('fail-closed boot', () => {
     expect(code).toBe(1);
     expect(output).toContain('refusing to start: NODE_ENV=production but DATABASE_URL and AUTH_PEPPER are not set');
     expect(output).not.toContain('listening');
-  }, 30_000);
+  }, testLimit(30_000));
 
   it('starts in memory when ALLOW_EPHEMERAL=1 says so', async () => {
     const { output } = await boot({ NODE_ENV: 'production', ALLOW_EPHEMERAL: '1', PORT: '18978' }, /listening on/);
     expect(output).toContain('listening on :18978 (storage memory');
-  }, 30_000);
+  }, testLimit(30_000));
 
   it('production refuses a host lock on a pooled address and names DATABASE_URL_DIRECT; development only warns', () => {
     const pooled = 'postgres://app@ep-cool-pooler.example.net/db';
@@ -108,7 +109,7 @@ describe('fail-closed boot', () => {
     expect(output).toMatch(/refusing to start: DATABASE_URL_DIRECT looks like a pooled/);
     expect(output).not.toContain('listening');
     expect(Date.now() - t0).toBeLessThan(10_000);
-  }, 30_000);
+  }, testLimit(30_000));
 
   it('production refuses a short or example pepper, in AUTH_PEPPER and in each AUTH_PEPPER_PREVIOUS entry', () => {
     const good = 'k7Qw2Lp9Xv4Rt8Zm1Nb6Hc3Fd5Gs0JyUe';
@@ -139,7 +140,7 @@ describe('fail-closed boot', () => {
     expect(output).toContain('refusing to start: AUTH_PEPPER is shorter than 32 characters');
     expect(output).not.toContain('hunter2');
     expect(output).not.toContain('listening');
-  }, 30_000);
+  }, testLimit(30_000));
 
   it('production turns the store on only with both RevenueCat secrets, and names the missing one', () => {
     const both = { REVENUECAT_WEBHOOK_SECRET: 'whsec', REVENUECAT_SECRET_KEY: 'sk_live' };
@@ -160,5 +161,5 @@ describe('fail-closed boot', () => {
     const { output } = await boot({ NODE_ENV: 'production', ALLOW_EPHEMERAL: '1', PORT: '18981', REVENUECAT_WEBHOOK_SECRET: 'whsec-only' }, /listening on/);
     expect(output).toMatch(/REVENUECAT_WEBHOOK_SECRET is set but REVENUECAT_SECRET_KEY is not: the store stays off/);
     expect(output).toMatch(/listening on :18981 .*store off/);
-  }, 30_000);
+  }, testLimit(30_000));
 });

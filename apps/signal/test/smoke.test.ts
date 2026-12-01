@@ -15,6 +15,7 @@ import { migrate } from '../src/migrate';
 import { createRepos, type RepoHandle } from '../src/repos';
 import { createSignalServer, type SignalServer } from '../src/server';
 import { parseArgs, runSmoke, smokeStorage, smokeUrls, SMOKE_DISPLAY_NAME } from '../scripts/smoke';
+import { testLimit } from './limits';
 
 const PG_URL = process.env.DATABASE_URL_TEST?.trim();
 const IMAGE = 'registry.fly.io/mahjong-test:deployment-01JTESTIMAGE';
@@ -149,7 +150,7 @@ describe('smoke test', () => {
     expect(user?.displayName).not.toBe(SMOKE_DISPLAY_NAME);
     // The socket and seat were let go.
     await expect.poll(() => server.rooms.stats().peers, { timeout: 5_000 }).toBe(0);
-  }, 90_000);
+  }, testLimit(90_000));
 
   it('names the failing step and still deletes the account when the server cannot open a table', async () => {
     const { base, repos } = await start({ HOST_TABLES: '0' });
@@ -248,7 +249,7 @@ describe('smoke test', () => {
     expect(errors.some((l) => l.includes('snapshot not saved'))).toBe(true);
     expect(seen.lines).toContain('cleanup: the smoke account was deleted');
     expect((await usersNamed(repos, seen.created))[0]?.deletedAt).not.toBeNull();
-  }, 90_000);
+  }, testLimit(90_000));
 
   it('fails when the deleted account\'s session still works', async () => {
     const { base, repos } = await start();
@@ -258,7 +259,7 @@ describe('smoke test', () => {
     expect(result.error).toBe("delete: the deleted account's session still works: GET /api/me answered 200 instead of 401");
     expect(result.steps.map((s) => s.name).slice(-3)).toEqual(['snapshot', 'leave', 'delete']);
     expect((await usersNamed(repos, seen.created))[0]?.deletedAt).toBeNull();
-  }, 90_000);
+  }, testLimit(90_000));
 
   it('reads --expect-storage from the command line or SMOKE_EXPECT_STORAGE and refuses anything else', () => {
     expect(parseArgs(['https://x.fly.dev'])).toEqual({ url: 'https://x.fly.dev', json: false });
@@ -320,5 +321,5 @@ describe.skipIf(!PG_URL)('smoke test (Postgres)', () => {
     expect(bad.steps.find((s) => s.name === 'health')!.ok).toBe(true);
     expect(bad.error).toMatch(/^snapshot: \d+ table snapshot writes? failed during the hand/);
     expect(errors.some((l) => /snapshot not saved.*table_snapshots/.test(l))).toBe(true);
-  }, 120_000);
+  }, testLimit(120_000));
 });

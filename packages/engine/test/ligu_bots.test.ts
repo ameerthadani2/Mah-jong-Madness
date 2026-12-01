@@ -21,6 +21,7 @@ import {
 } from '../src/index';
 import { pinnedDecisions, PIN_STATES } from './helpers/pin';
 import { discard, setup } from './helpers/state';
+import { testLimit } from './helpers/timing';
 
 const ON = { liguTai: 4 };
 const count = (s: GameState, seat: number, kind: number): number => s.players[seat].hand.filter((t) => kindOf(t) === kind).length;
@@ -157,7 +158,7 @@ describe('bots at a 嚦咕嚦咕 table', () => {
     const file = JSON.parse(readFileSync(new URL('./fixtures/ligu-off-decisions.json', import.meta.url), 'utf8')) as { decisions: string[] };
     expect(file.decisions).toHaveLength(PIN_STATES);
     expect(pinnedDecisions()).toEqual(file.decisions);
-  }, 120_000);
+  }, testLimit(120_000));
 });
 
 describe('the coach at a 嚦咕嚦咕 table', () => {

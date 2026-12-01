@@ -20,7 +20,7 @@ import { chooseAction, legalActions, withRules, type Action, type BotSkill, type
 import { caveatKey, CLOCK_FRAME_MS, failureKey, LoopbackHub, SILENT_ANSWER_MS, TableClient, TableHost, tableRule, transportLink, type HostMessage, type SerializedClient } from '../src/index';
 import { LATE_MS } from '../src/clientclock';
 import { keepSeen, MAX_SEEN, type PlayRecord, type SeenState } from '../src/clientrecords';
-import { Missed, scenario, scenarioAsync, seededDeals } from './support';
+import { Missed, scenario, scenarioAsync, seededDeals, testLimit } from './support';
 import { holdTurn, stampOf, T0, wire, type Line, type Wire } from './wire';
 
 type StateMsg = Extract<HostMessage, { t: 'state' }>;
@@ -789,7 +789,7 @@ describe('clock: a delay held for hours', () => {
     expect(afterTwoHours.length).toBeGreaterThan(0);
     expect(w.drops).toEqual([]);
     for (const h of late) expect(h).toMatchObject({ status: 'partial', caveats: expect.arrayContaining(['lateShown']) });
-  }, 60_000);
+  }, testLimit(60_000));
 });
 
 describe('honest links stay green', () => {

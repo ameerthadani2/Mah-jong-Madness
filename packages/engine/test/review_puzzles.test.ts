@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { timeBound } from './helpers/timing';
+import { testLimit, timeBound } from './helpers/timing';
 import {
   applyAction,
   chooseAction,
@@ -314,7 +314,7 @@ describe('defence puzzles', () => {
       for (const o of kept) if (o.accepted) expect(o.exact).toBeLessThanOrEqual(exactMin + 0.015);
       expect(kept.some((o) => !o.accepted && o.exact >= exactMin + 0.02)).toBe(true);
     }
-  }, 120_000);
+  }, testLimit(120_000));
 
   it('never mark a discard wrong that the exact count rates as safe as an accepted one, or safer', () => {
     // A wider sweep than the shared set: the model and the count disagree on about 3% of tables.

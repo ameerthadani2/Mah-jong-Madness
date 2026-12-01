@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config';
 const coverageRun = process.argv.includes('--coverage');
 export default defineConfig({
   test: {
-    testTimeout: coverageRun ? 60_000 : 5_000,
+    testTimeout: coverageRun ? 180_000 : 5_000,
     include: ['test/**/*.test.ts'],
     // `npm run coverage` at the root. Floors sit about two points under the figures measured when they were set
     // (docs/ARCHITECTURE.md, How the app is tested): they guard what is covered without blocking work.

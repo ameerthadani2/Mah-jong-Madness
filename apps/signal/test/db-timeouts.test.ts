@@ -20,6 +20,7 @@ import { RoomRegistry } from '../src/rooms';
 import { createSignalServer } from '../src/server';
 import { createSocketServer, TRY_AGAIN_LATER, UNAUTHORISED, VerifyUnavailable } from '../src/sockets';
 import { apiFixture } from './helpers';
+import { testLimit } from './limits';
 
 const PG_URL = process.env.DATABASE_URL_TEST?.trim();
 
@@ -248,6 +249,6 @@ describe.skipIf(!PG_URL)('a hung Postgres', () => {
       await proxy.close();
       await pool.end().catch(() => undefined);
     }
-  }, 15_000);
+  }, testLimit(15_000));
 });
 

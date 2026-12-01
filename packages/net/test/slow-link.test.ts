@@ -11,7 +11,7 @@
 import { describe, expect, it } from 'vitest';
 import { legalActions, withRules, type Action } from '@mjm/engine';
 import { failureKey } from '../src/index';
-import { Missed, scenario, seededDeals } from './support';
+import { Missed, scenario, seededDeals, testLimit } from './support';
 import { wire, type Wire } from './wire';
 
 seededDeals();
@@ -44,7 +44,7 @@ describe('an honest table over a slow link', () => {
     }
     expect(hands).toBeGreaterThan(20);
     expect(red).toEqual([]);
-  }, 120_000);
+  }, testLimit(120_000));
 });
 
 const need = (cond: boolean) => {
