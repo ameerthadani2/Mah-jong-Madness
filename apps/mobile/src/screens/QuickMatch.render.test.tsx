@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { QueueStatus } from '@mjm/net';
 import { QuickMatchScreen } from './QuickMatchScreen';
 import { FakeProviders } from '../test/providers';
 import type { AuthClient } from '../auth/client';
 import type { Session } from '../game/session';
+import type { SupportContact } from '../legal/support';
 
 /**
  * Quick match: the search the server runs is replaced by one the test drives (statuses, a match, a refusal), and the
@@ -31,6 +32,13 @@ jest.mock('../game/session', () => ({
 jest.mock('../legal/useOnlineGuard', () => ({
   useOnlineGuard: () => ({ entry: 'ok', gate: { record: { birthYear: 1990 }, sendToServer: async () => 'sent' } }),
 }));
+// The build's support contact (src/legal/support.ts reads it once from the build): none, as in a test build, unless a
+// test names one.
+let mockSupport: SupportContact | null = null;
+jest.mock('../legal/support', () => {
+  const actual = jest.requireActual<object>('../legal/support');
+  return Object.defineProperty({ ...actual }, 'SUPPORT', { get: () => mockSupport, enumerable: true });
+});
 
 const status = (humans: number, waitedMs: number): QueueStatus => ({ t: 'queue_status', position: 1, waitedMs, humans, fillMs: 20_000 });
 const fakeSession = () => ({ close: jest.fn(), mode: 'online', quickMatch: true }) as unknown as Session & { close: jest.Mock };
@@ -44,6 +52,7 @@ beforeEach(() => {
 afterEach(() => {
   jest.clearAllTimers();
   jest.useRealTimers();
+  mockSupport = null;
 });
 
 async function renderQuickMatch() {
@@ -177,5 +186,41 @@ describe('quick match', () => {
     expect(mockSearches).toHaveLength(0);
     expect(screen.getByTestId('quickmatch-error')).toBeOnTheScreen();
     expect(screen.getByTestId('quickmatch-retry')).toBeEnabled();
+  });
+});
+
+describe('quick match in a build that names a support contact', () => {
+  beforeEach(() => {
+    mockSupport = { kind: 'email', address: 'help@example.com' };
+  });
+  const support = () => within(screen.getByTestId('quickmatch-error'));
+
+  it('a ban points to support, with the sentence about a mistake', async () => {
+    await renderQuickMatch();
+    await step(() => search().reject({ code: 'banned' }));
+    expect(support().getByText('If you think this is a mistake, contact support.')).toBeOnTheScreen();
+    expect(support().getByRole('button', { name: 'Contact support' })).toBeOnTheScreen();
+  });
+
+  it('so does a ban met before the queue, when the server refuses the account itself', async () => {
+    ensureSession.mockRejectedValueOnce(Object.assign(new Error('banned'), { code: 'banned' }));
+    await renderQuickMatch();
+    expect(mockSearches).toHaveLength(0);
+    expect(support().getByText('If you think this is a mistake, contact support.')).toBeOnTheScreen();
+    expect(support().getByRole('button', { name: 'Contact support' })).toBeOnTheScreen();
+  });
+
+  it('a birth year under the limit points to support, with the sentence about the birth year', async () => {
+    await renderQuickMatch();
+    await step(() => search().reject({ code: 'age_under' }));
+    expect(support().getByText('If the birth year was entered by mistake, support can correct it.')).toBeOnTheScreen();
+    expect(support().getByRole('button', { name: 'Contact support' })).toBeOnTheScreen();
+  });
+
+  it('any other refusal does not send the player to support', async () => {
+    await renderQuickMatch();
+    await step(() => search().reject({ code: 'rate_limited' }));
+    expect(support().getByText(/Too many tries in a row/)).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Contact support' })).toBeNull();
   });
 });

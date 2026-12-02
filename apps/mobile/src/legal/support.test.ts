@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { en, zhTW } from '../i18n/locales';
 import { supportAddress, supportContact, supportHref, supportReason } from './support';
@@ -29,8 +27,6 @@ describe('the support contact of a build', () => {
 });
 
 describe('copy that sends a player to support', () => {
-  const read = (rel: string) => readFileSync(join(__dirname, '..', rel), 'utf8');
-
   it('is offered under a ban and under a birth year that is too recent, and nowhere else', () => {
     expect(supportReason('quickmatch.errors.banned')).toBe('mistake');
     expect(supportReason('settings.account.banned')).toBe('mistake');
@@ -44,14 +40,13 @@ describe('copy that sends a player to support', () => {
     const mentions = (tree: unknown, path = ''): string[] =>
       typeof tree === 'string' ? (/contact support|corrected by support|聯絡客服/i.test(tree) ? [path] : []) : Object.entries(tree as Record<string, unknown>).flatMap(([k, v]) => mentions(v, path ? `${path}.${k}` : k));
     for (const locale of [en, zhTW]) expect(mentions(locale).filter((k) => !k.startsWith('legal.support.'))).toEqual([]);
-    expect(read('components/SupportLink.tsx')).toMatch(/if \(!SUPPORT\) return null;/);
+    // The link showing nothing at all in a build with no contact is rendered in src/components/SupportLink.render.test.tsx.
   });
 
-  it('puts the link wherever the ban or the age refusal is shown', () => {
-    for (const f of ['screens/AccountCard.tsx', 'screens/ClubsScreen.tsx', 'screens/TableScreen.tsx', 'components/SignInPrompt.tsx']) expect(read(f), f).toMatch(/<SupportLink reason="mistake"/);
-    expect(read('screens/QuickMatchScreen.tsx')).toMatch(/<SupportLink reason=\{failure\.support\}/);
-    expect(read('screens/SettingsScreen.tsx')).toMatch(/<SupportLink \/>/);
-  });
+  // The link under a ban or an age refusal is rendered with each screen that shows one: the account card
+  // (src/screens/Account.render.test.tsx), the Clubs screen (src/screens/ClubsNotices.render.test.tsx), the table and the
+  // sign-in prompt (src/components/SupportLink.render.test.tsx) and Quick match (src/screens/QuickMatch.render.test.tsx);
+  // the plain link in Settings in src/screens/Settings.render.test.tsx.
 
   // The account card saying a ban once (no second banner for the refusal) is rendered in src/screens/Account.render.test.tsx.
 });

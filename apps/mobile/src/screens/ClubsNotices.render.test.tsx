@@ -1,16 +1,26 @@
 /**
  * What the Clubs screens say beside the clubs themselves: that diamonds and points have no monetary value, on the list
- * of clubs and next to a club's standings. The rest of the Clubs screens is in Clubs.render.test.tsx.
+ * of clubs and next to a club's standings, and, to a banned account, the way to support. The rest of the Clubs screens
+ * is in Clubs.render.test.tsx.
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import React from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import { DEFAULT_RULES } from '@mjm/engine';
 import { ClubScreen, ClubsScreen } from './ClubsScreen';
 import { clubsApi, type Club, type ClubMember } from '../api/clubs';
 import { FakeProviders, sessionClient } from '../test/providers';
 import type { AuthContextValue } from '../auth/AuthProvider';
+import type { SupportContact } from '../legal/support';
+
+// The build's support contact (src/legal/support.ts reads it once from the build): none, as in a test build, unless a
+// test names one.
+let mockSupport: SupportContact | null = null;
+jest.mock('../legal/support', () => {
+  const actual = jest.requireActual<object>('../legal/support');
+  return Object.defineProperty({ ...actual }, 'SUPPORT', { get: () => mockSupport, enumerable: true });
+});
 
 const ME = 'u-me';
 const NO_VALUE = 'Diamonds and points have no monetary value and cannot be redeemed or transferred.';
@@ -28,6 +38,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   jest.restoreAllMocks();
+  mockSupport = null;
 });
 
 async function renderList(auth: Partial<AuthContextValue> = signedIn) {
@@ -44,6 +55,14 @@ describe('the Clubs list', () => {
     await renderList();
     expect(await screen.findByText('You are not in any club yet.')).toBeOnTheScreen();
     expect(screen.getByText(NO_VALUE)).toBeOnTheScreen();
+  });
+
+  it('shows a banned account the ban and the way to support, in a build that names a support contact', async () => {
+    mockSupport = { kind: 'email', address: 'help@example.com' };
+    await renderList({ ...signedIn, banned: true });
+    const card = within(await screen.findByTestId('clubs-banned'));
+    expect(card.getByText('If you think this is a mistake, contact support.')).toBeOnTheScreen();
+    expect(card.getByRole('button', { name: 'Contact support' })).toBeOnTheScreen();
   });
 });
 

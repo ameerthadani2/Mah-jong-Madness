@@ -1,11 +1,23 @@
-import { describe, expect, it, jest } from '@jest/globals';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import React, { useState } from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { AccountCard } from './AccountCard';
 import { FakeProviders } from '../test/providers';
 import type { AuthContextValue } from '../auth/AuthProvider';
 import { EMPTY_WALLET, type Wallet } from '../monetisation/wallet';
 import { setLocalePreference } from '../i18n';
+import type { SupportContact } from '../legal/support';
+
+// The build's support contact (src/legal/support.ts reads it once from the build): none, as in a test build, unless a
+// test names one.
+let mockSupport: SupportContact | null = null;
+jest.mock('../legal/support', () => {
+  const actual = jest.requireActual<object>('../legal/support');
+  return Object.defineProperty({ ...actual }, 'SUPPORT', { get: () => mockSupport, enumerable: true });
+});
+afterEach(() => {
+  mockSupport = null;
+});
 
 /**
  * Settings → Account against a faked sign-in layer: a small stand-in for the auth provider that changes its state the
@@ -128,6 +140,14 @@ describe('the account card', () => {
     await renderCard({ ...GUEST, status: 'signed_out', banned: true, error: { code: 'banned', message: 'banned' } }).rendered;
     expect(screen.getByTestId('account-banned')).toBeOnTheScreen();
     expect(screen.queryByTestId('account-error')).toBeNull();
+  });
+
+  it('a banned account is pointed to support, in a build that names a support contact', async () => {
+    mockSupport = { kind: 'email', address: 'help@example.com' };
+    await renderCard({ ...GUEST, status: 'signed_out', banned: true, error: { code: 'banned', message: 'banned' } }).rendered;
+    const ban = within(screen.getByTestId('account-banned'));
+    expect(ban.getByText('If you think this is a mistake, contact support.')).toBeOnTheScreen();
+    expect(ban.getByRole('button', { name: 'Contact support' })).toBeOnTheScreen();
   });
 
   it('with two ways in, either can be removed', async () => {

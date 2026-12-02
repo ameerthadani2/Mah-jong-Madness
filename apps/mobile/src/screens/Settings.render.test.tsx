@@ -8,13 +8,23 @@ import { FakeProviders } from '../test/providers';
 import { DisplayScaleProvider, displayScale } from '../display/DisplayScale';
 import { DEFAULT_PROFILE, DEFAULT_SETTINGS, type Settings } from '../storage';
 import { en } from '../i18n/locales';
+import type { SupportContact } from '../legal/support';
 import type { AppState } from '../app-state';
+
+// The build's support contact (src/legal/support.ts reads it once from the build): none, as in a test build, unless a
+// test names one.
+let mockSupport: SupportContact | null = null;
+jest.mock('../legal/support', () => {
+  const actual = jest.requireActual<object>('../legal/support');
+  return Object.defineProperty({ ...actual }, 'SUPPORT', { get: () => mockSupport, enumerable: true });
+});
 
 beforeEach(async () => {
   await AsyncStorage.clear();
 });
 afterEach(() => {
   displayScale.set({ tileScale: 1, textScale: 1 });
+  mockSupport = null;
 });
 
 async function renderSettings(app: Partial<AppState> = {}) {
@@ -170,5 +180,13 @@ describe('Settings legal card', () => {
     // A link opens the bundled text in a build with no published page.
     await fireEvent.press(card.getByRole('link', { name: 'Terms of Service' }));
     expect(screen.getByTestId('legal-terms')).toBeOnTheScreen();
+  });
+
+  it('offers Contact support in a build that names a support contact, with no sentence about a mistake', async () => {
+    mockSupport = { kind: 'email', address: 'help@example.com' };
+    await renderSettings();
+    const card = within(screen.getByTestId('settings-legal'));
+    expect(card.getByRole('button', { name: 'Contact support' })).toBeOnTheScreen();
+    expect(card.queryByText('If you think this is a mistake, contact support.')).toBeNull();
   });
 });
