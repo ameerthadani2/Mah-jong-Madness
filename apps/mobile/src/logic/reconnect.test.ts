@@ -1,7 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { SIGNALING_TIMEOUT_MS } from '@mjm/net';
 import { backoffSeconds, CONNECTED, forgetsTable, handshakeTimeoutMs, isWatcherMadeWay, linkCopy, linkEnded, linkNotice, MAX_RECONNECT_ATTEMPTS, nextDelayMs, reconnectStep, type LinkNotice, type ReconnectEvent, type ReconnectState, canRetry } from './reconnect';
 import { translator } from './translator.fixture';
@@ -112,11 +109,7 @@ describe('a watcher who made way for a player', () => {
   });
 
   it('is recognised by the sentence the game server sends', () => {
-    // The sentence as the server has it today: if it is reworded there, this fails here.
-    const rooms = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'signal', 'src', 'rooms.ts'), 'utf8');
-    const sentence = /export const WATCHER_DROPPED = '([^']+)';/.exec(rooms)?.[1];
-    expect(sentence).toBeTruthy();
-    expect(isWatcherMadeWay(sentence)).toBe(true);
+    // The sentence as the server has it today is checked against this in tests/watcher-sentence.test.ts, which reads both workspaces.
     expect(isWatcherMadeWay('A player needed your place at this table; join again to sit down.')).toBe(true);
     for (const other of ['The club closed this table.', 'The host left, so the room has closed', 'The club removed you from this table.', '', undefined, null, 7]) expect(isWatcherMadeWay(other), String(other)).toBe(false);
   });
@@ -260,10 +253,5 @@ describe('the "Reconnect" button on a lost link', () => {
     expect(reconnectStep(trying, { type: 'retry' })).toBe(trying);
   });
 
-  it('is what the table and the lobby do before they fall back to closing the table', async () => {
-    const { readFileSync } = await import('fs');
-    const { join } = await import('path');
-    expect(readFileSync(join(__dirname, '../screens/TableScreen.tsx'), 'utf8')).toContain("if (ended.notice === 'lost' && session.reconnect()) return;");
-    expect(readFileSync(join(__dirname, '../screens/LobbyScreen.tsx'), 'utf8')).toContain("if (notice === 'lost' && session.reconnect()) return;");
-  });
+  // What the table and the lobby do with it before they fall back to closing the table: screens/Reconnect.render.test.tsx.
 });
