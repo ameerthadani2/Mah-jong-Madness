@@ -24,11 +24,14 @@ module.exports = {
   // 69.96 / 61.29 / 59.85 (64.18 / 54.52 / 54.16 before them). Raised once the ranked Puzzle Rush flow and the claim,
   // defence and value puzzle views had render tests: 72.15 / 65.23 / 63.16 (70.27 / 61.89 / 60.38 before the views).
   // Raised again once the fair play screen, the avatar gallery and the update gate had render tests:
-  // 78.11 / 70.55 / 69.95 (77.39 / 69.55 / 68.89 before them).
-  collectCoverageFrom: ['src/**/*.tsx', '!src/**/*.render.test.tsx'],
+  // 78.11 / 70.55 / 69.95 (77.39 / 69.55 / 68.89 before them). Raised on 2026-12-02 once the checks that read a
+  // screen's source became render tests (the real app provider, the legal pages, the privacy switches, the push bridge
+  // and the table's clocks, chat and motion among them), with the test helpers in src/test left out of the count:
+  // 90.49 / 82.35 / 82.54.
+  collectCoverageFrom: ['src/**/*.tsx', '!src/**/*.render.test.tsx', '!src/test/**'],
   coverageDirectory: '<rootDir>/coverage-render',
   coverageReporters: ['text-summary', 'json-summary'],
-  coverageThreshold: { global: { lines: 76, branches: 68, functions: 68 } },
+  coverageThreshold: { global: { lines: 88, branches: 80, functions: 80 } },
   moduleNameMapper: {
     '^react$': reactDir,
     '^react/(.*)$': `${reactDir}/$1`,

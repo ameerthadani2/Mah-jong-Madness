@@ -12,9 +12,9 @@ const require = createRequire(import.meta.url);
 const app = join(__dirname, '..');
 
 describe('coverage of the .tsx screens', () => {
-  it('is collected by the render tests over every .tsx file but the tests, with floors', () => {
+  it('is collected by the render tests over every .tsx file but the tests and their helpers, with floors', () => {
     const config = require(join(app, 'jest.config.js')) as { collectCoverageFrom?: string[]; coverageThreshold?: { global?: Record<string, number> }; coverageReporters?: string[] };
-    expect(config.collectCoverageFrom).toEqual(['src/**/*.tsx', '!src/**/*.render.test.tsx']);
+    expect(config.collectCoverageFrom).toEqual(['src/**/*.tsx', '!src/**/*.render.test.tsx', '!src/test/**']);
     expect(config.coverageReporters).toContain('json-summary');
     const floors = config.coverageThreshold?.global ?? {};
     for (const k of ['lines', 'branches', 'functions']) expect(floors[k]).toBeGreaterThan(0);
