@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { calloutMs, RESULT_HOLD_MS, rollUp, rollUpMs, slideFrom } from './feel';
-import { readFileSync } from 'fs';
-import { join } from 'path';
 import { ACTION_DOCK_H, CENTRE_KEEP, COACH_PANEL_MAX, coachBarLines, compactCompassSize, dockHeight, fitTile, handLayout, landscapeWallSize, matchOverLayout, MIN_TOUCH, pinnedCoachFace, portraitCoachStatus, resultLayout, slopFor, tableLayout, TAP_HINT_DOCK_H } from './layout';
 
 describe('tableLayout', () => {
@@ -125,9 +123,7 @@ describe('own pond and compass on short landscape (the claim buttons have a row 
     expect(dockHeight('hint', false)).toBe(TAP_HINT_DOCK_H);
     expect(dockHeight('buttons', false)).toBe(ACTION_DOCK_H);
     expect(dockHeight('buttons', true)).toBeGreaterThan(ACTION_DOCK_H);
-    const felt = readFileSync(join(__dirname, 'Felt.tsx'), 'utf8');
-    expect(felt).toMatch(/styles\.actionRow, \{ minHeight: dockH \}/);
-    expect(felt).toMatch(/styles\.actionCenter, \{ bottom: pondH \+ 4 \}/);
+    // The felt giving them that row, or floating them over my pond's height: src/screens/TableDock.render.test.tsx.
   });
 
   it('shrinks the compass to the row that is left, and drops it under 40 px', () => {
@@ -147,11 +143,7 @@ describe('the wall ring and the claim strip', () => {
     expect(landscapeWallSize(400, 230, 150, 300, 112)).toBe(0);
   });
 
-  it('lets the portrait claim strip grow with its buttons, so a wrapped 胡 never sits under the hand rail', () => {
-    const screen = readFileSync(join(__dirname, '../../screens/TableScreen.tsx'), 'utf8');
-    expect(screen).toMatch(/actionStrip: \{ minHeight: ACTION_STRIP_H/);
-  });
-
+  // The portrait claim strip growing with its buttons, so a wrapped 胡 never sits under the hand rail: src/screens/TableDock.render.test.tsx.
 });
 
 describe('resultLayout', () => {
