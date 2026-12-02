@@ -251,6 +251,21 @@ New minor findings, each reported by one side (the next unit reproduces each bef
   - **The app's Chinese and its look.** The review's wording is in: 覆盤, 四圈, 順子或刻子, 會員 and 會長, 去上課, 打哪張？, and full-width ！. None of the replaced words is left in the app, the engine or the zh-TW listing. Display text in Chinese uses a heavy system face. Scoring terms, tile names and numbers stay whole across line breaks. Both win-ribbon stars sit on the title's line. The claim-button glosses are readable: at least 5:1 on every button, where some were as low as 1.3:1. `docs/screenshots` holds 44 re-rendered images, the Google Play 9:16 frames included.
   - **Still open from this list:** the daily-only script that waits 6 s, the fairness harness note, and the multiplayer, production, engineering and monetisation minors (unit 21b). A native Taiwanese reader should give the new Chinese lines a final read (owner).
 
+  **Fixed since this pass by unit 21b (2026-11-27 to 2026-12-02), not rescored.** The rest of the list:
+  - **Learning.** The daily-only script that waits 6 s, and a paced Rush script that stops at 34 or 35, now wait for an admin. The ceiling is 27, above every run of the server tests' simulated honest players (100,000 runs each).
+  - **Fairness.** `docs/FAIRNESS.md` says that lateness is judged by the app's link watch, which the app always runs while it holds a seat.
+  - **Multiplayer.** Only the linked pair at a quick-match table is left unrated; the third player is rated. A same-address pair is kept apart for the rest of that UTC day only, and its row is then trimmed.
+  - **Production.** A restore is refused when a bot seat is called a player's, or when it holds a hand record that never happened.
+  - **Engineering:**
+    - each of the three surviving TRANSFER and restore mutations now fails a test;
+    - the workspace guard sees paths built from `process.cwd()`, templates, `+` and absolute strings;
+    - `client.ts` and `puzzles.ts` are split by concern, every file under 1,200 lines. Checked against the code before the splits: the same exports, 5,245 puzzles byte for byte, the same verdict on 4,000 fuzzer scenarios, the bot gate unchanged;
+    - no app test reads source code (25 of 94 did). The wiring checks are render tests, each shown to fail on a mutation of what it covers (173 mutations, all caught). The rules over all source (accessibility, the app's Text, tile names, translation keys, and which screens may open a game-server session) are lint rules, which also caught real key uses the old scans missed.
+  - **Monetisation.** A TRANSFER delivered before its purchase event now sends the purchase to the new account. A store's own extension of a plan is honoured up to one period plus 400 days ahead, and a Restore applies an extension the webhook missed.
+  - **Also fixed:** a refunded diamond pack whose diamonds were spent takes back looks, newest first; the free hand review is counted on the server, so clearing the app's storage no longer gives a second one.
+  - **Found while checking, open:** in a 2,000-seed honest soak, one honest table goes red (seed 101746: the seat is opened on another device 1 ms after the commit request, the family of the open seed 5247), and two mixed seeds (100134, 100246) fail in classes the oracle does not name yet. `host.ts` is 1,236 lines. At the table, the result sheet's own note on an unverified match end is never reached: once the match is over the match-over card, which says the same, takes the sheet's place.
+  - **Still open:** the hard value puzzles' short rule (unit 21a), and the owner items below.
+
 Owner-blocked, as before:
 - deployment;
 - native builds (android-play has never run, and the ios-testflight runs of 1 Nov failed);
