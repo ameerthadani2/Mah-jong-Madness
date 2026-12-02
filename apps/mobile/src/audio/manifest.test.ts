@@ -10,7 +10,6 @@ const manifest = JSON.parse(readFileSync(join(AUDIO, 'manifest.json'), 'utf8')) 
   maxBytes: number;
   cues: Array<{ id: string; file: string; volume: number; placeholder: boolean; describe: string }>;
 };
-const sources = readFileSync(join(ROOT, 'src', 'audio', 'sources.ts'), 'utf8');
 const ids = manifest.cues.map((c) => c.id);
 
 describe('audio manifest', () => {
@@ -34,10 +33,5 @@ describe('audio manifest', () => {
     }
   });
 
-  it('requires exactly the cues whose file exists (run scripts/gen-audio.cjs after adding a file)', () => {
-    for (const c of manifest.cues) {
-      const line = `'${c.id}': require('../../assets/audio/${c.file}')`;
-      expect(sources.includes(line), c.id).toBe(existsSync(join(AUDIO, c.file)));
-    }
-  });
+  // That the app's table of sounds (sources.ts) requires exactly the cues whose file exists: AudioSources.render.test.tsx.
 });

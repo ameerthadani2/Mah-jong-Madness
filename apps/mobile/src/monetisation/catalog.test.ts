@@ -3,7 +3,7 @@ import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import { translator } from '../logic/translator.fixture';
 import { ALL_PRODUCTS, BUNDLES, bundlePrice, COSMETICS, DIAMOND_PACKS, DIAMONDS_PER_DOLLAR, productByStoreId, productText, SELLABLE_PRODUCTS, STORE_PRODUCTS, SUBSCRIPTIONS } from './catalog';
-import { CELEBRATIONS, EMOTE_PACKS, FELT_PATTERNS, FRAMES, PACK_EMOTE_IDS, TILE_BACKS } from './cosmetics';
+import { CELEBRATIONS, EMOTE_PACKS, FRAMES, PACK_EMOTE_IDS, TILE_BACKS } from './cosmetics';
 import { storeQueryIds } from './providers';
 
 const en = translator('en');
@@ -144,9 +144,5 @@ describe('launch catalogue', () => {
     }
   });
 
-  it('every table look unlocks a premium table theme that exists, with a felt pattern for the new ones', () => {
-    const themes = readFileSync(join(__dirname, '..', 'themes.ts'), 'utf8');
-    for (const p of COSMETICS.filter((c) => c.category === 'table')) expect(themes, p.id).toMatch(new RegExp(`id: '${p.unlocks}'[\\s\\S]*?premium: true`));
-    for (const pattern of FELT_PATTERNS) expect(themes, pattern).toContain(`pattern: '${pattern}'`);
-  });
+  // Every table look unlocks a premium theme that exists, and every felt pattern is drawn: TableLooks.render.test.tsx.
 });
