@@ -189,7 +189,7 @@ export function HomeScreen() {
   );
 
   const playCard = (
-    <ModeCard key="play" colorsPair={WINDOWS.play} windowH={windowH} windowW={homePlayArtWidth(width)} scene={<TableScene width="100%" height="100%" />} title={t('home.play.title')} style={wide ? { flex: 1.55 } : undefined} horizontal={!wide}>
+    <ModeCard key="play" colorsPair={WINDOWS.play} windowH={windowH} windowW={homePlayArtWidth(width)} scene={<TableScene width="100%" height="100%" />} title={t('home.play.title')} style={wide ? { flex: 1.55 } : undefined} horizontal={!wide} artTestID="home-play-art">
       {/* The whole rules line, clocks included: it wraps rather than ending in an ellipsis. */}
       <P dim style={styles.cardText} numberOfLines={phoneLand ? 2 : undefined} testID="home-rules">
         {rulesSummary(app.settings.rules, t, locale)}
@@ -432,6 +432,7 @@ function ModeCard({
   compact,
   horizontal,
   badge,
+  artTestID,
 }: {
   colorsPair: readonly [string, string];
   windowH: number;
@@ -444,9 +445,11 @@ function ModeCard({
   compact?: boolean;
   horizontal?: boolean;
   badge?: React.ReactNode;
+  /** For tests: the picture's testID. */
+  artTestID?: string;
 }) {
   const window = (
-    <View style={[styles.window, horizontal ? { width: windowW, alignSelf: 'stretch', minHeight: 150 } : { height: windowH }]}>
+    <View testID={artTestID} style={[styles.window, horizontal ? { width: windowW, alignSelf: 'stretch', minHeight: 150 } : { height: windowH }]}>
       <LinearGradient colors={colorsPair} style={StyleSheet.absoluteFill} />
       <View style={styles.windowShine} />
       <View style={{ position: 'absolute', left: 4, right: 4, top: 4, bottom: 4 }}>{scene}</View>
