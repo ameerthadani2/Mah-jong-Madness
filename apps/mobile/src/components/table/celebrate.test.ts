@@ -1,5 +1,3 @@
-import { readFileSync } from 'fs';
-import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import { celebrationFor } from './celebrate';
 
@@ -18,11 +16,5 @@ describe('win celebration and avatar frame at the table', () => {
     expect(celebrationFor(won, 0, 'frame.jade', true)).toBeNull();
   });
 
-  it('mounts it over the table and puts the equipped frame on the player’s own plate and on Home', () => {
-    const table = readFileSync(join(__dirname, '../../screens/TableScreen.tsx'), 'utf8');
-    expect(table).toMatch(/<WinCelebration id=\{celebration\}/);
-    expect(table).toMatch(/frame: seat === mySeat \? equipped\.frame : null/);
-    const home = readFileSync(join(__dirname, '../../screens/HomeScreen.tsx'), 'utf8');
-    expect(home.match(/AvatarPlate id=\{app\.profile\.avatar\}[^>]*frame=\{frame\}/g)?.length).toBe(2);
-  });
+  // Played over the table and gone with the hold, and the frame on the player's own plate: src/screens/TableCelebration.render.test.tsx; on Home: src/screens/HomeFrame.render.test.tsx.
 });
