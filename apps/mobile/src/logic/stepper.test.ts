@@ -1,10 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { RULE_LIMITS } from '@mjm/engine';
 import { atLimit, HOLD_REPEAT_MS, holdMultiplier, stepped, typedValue } from './stepper';
-
-const read = (rel: string) => readFileSync(join(__dirname, '..', rel), 'utf8');
 
 describe('a number in the rule editor', () => {
   const points = { min: RULE_LIMITS.startingPoints[0], max: RULE_LIMITS.startingPoints[1], step: 100 };
@@ -41,12 +37,5 @@ describe('a number in the rule editor', () => {
   });
 });
 
-describe('house rules in Settings', () => {
-  it('are edited with the same editor, names and limits as a club\'s rules', () => {
-    const settings = read('screens/SettingsScreen.tsx');
-    // That the club's editor (its field names) edits Settings' rules is rendered in src/screens/Settings.render.test.tsx.
-    // No second set of steppers with limits of its own.
-    expect(settings).not.toMatch(/<Stepper /);
-    expect(read('components/RuleEditor.tsx')).toMatch(/const \[min, max\] = RULE_LIMITS\[f\.key\];/);
-  });
-});
+// Settings' house rules using a club's editor, with its names and limits and no stepper of their own, are rendered in
+// src/screens/Settings.render.test.tsx.

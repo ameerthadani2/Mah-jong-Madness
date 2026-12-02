@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import React from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
-import { DEFAULT_RULES } from '@mjm/engine';
+import { DEFAULT_RULES, RULE_LIMITS, type RuleSet } from '@mjm/engine';
 import { SettingsScreen } from './SettingsScreen';
 import { FakeProviders } from '../test/providers';
 import { DisplayScaleProvider, displayScale } from '../display/DisplayScale';
 import { DEFAULT_PROFILE, DEFAULT_SETTINGS, type Settings } from '../storage';
+import { en } from '../i18n/locales';
 import type { AppState } from '../app-state';
 
 beforeEach(async () => {
@@ -122,5 +123,40 @@ describe('Settings profile', () => {
     await fireEvent.changeText(screen.getByTestId('profile-name'), 'Mei');
     expect(setProfile).toHaveBeenCalledWith(expect.objectContaining({ name: 'Mei' }));
     expect(screen.queryByText('This name is not allowed. Please choose another one.')).toBeNull();
+  });
+});
+
+describe('Settings house rules', () => {
+  // A club's rules are edited with the same editor (components/RuleEditor.tsx), so a table of either kind can play the
+  // same rules: the same names, and the engine's limits, which the server holds a club's rules to as well.
+  const numbers = Object.keys(RULE_LIMITS) as Array<keyof typeof RULE_LIMITS>;
+  const named = (k: keyof typeof RULE_LIMITS) => en.clubs.ruleEditor.fields[k];
+  const rulesAt = (end: 0 | 1): RuleSet => ({ ...DEFAULT_RULES, ...Object.fromEntries(numbers.map((k) => [k, RULE_LIMITS[k][end]])) });
+
+  it('have one stepper for each number of a club’s rules, under the name the club’s editor gives it, and no other', async () => {
+    await renderSettings();
+    for (const k of numbers) {
+      expect(screen.getByRole('button', { name: `${named(k)} −` })).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: `${named(k)} +` })).toBeOnTheScreen();
+    }
+    // No second stepper of Settings' own, with limits of its own.
+    expect(screen.getAllByRole('button', { name: / −$/ })).toHaveLength(numbers.length);
+    expect(screen.getAllByRole('button', { name: / \+$/ })).toHaveLength(numbers.length);
+  });
+
+  it('stop each number at the least value a club’s rules allow', async () => {
+    await renderSettings({ settings: { ...DEFAULT_SETTINGS, rules: rulesAt(0) } });
+    for (const k of numbers) {
+      expect(screen.getByRole('button', { name: `${named(k)} −` })).toBeDisabled();
+      expect(screen.getByRole('button', { name: `${named(k)} +` })).toBeEnabled();
+    }
+  });
+
+  it('stop each number at the greatest value a club’s rules allow', async () => {
+    await renderSettings({ settings: { ...DEFAULT_SETTINGS, rules: rulesAt(1) } });
+    for (const k of numbers) {
+      expect(screen.getByRole('button', { name: `${named(k)} +` })).toBeDisabled();
+      expect(screen.getByRole('button', { name: `${named(k)} −` })).toBeEnabled();
+    }
   });
 });
