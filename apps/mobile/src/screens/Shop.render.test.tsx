@@ -1,11 +1,14 @@
 import '../test/mockStore';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import React from 'react';
-import { AccessibilityInfo, Platform, StyleSheet } from 'react-native';
+import { AccessibilityInfo, Platform, ScrollView, StyleSheet } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import type { TestInstance } from 'test-renderer';
 import { ShopScreen } from './ShopScreen';
 import { FakeProviders } from '../test/providers';
+import { SUBSCRIPTIONS } from '../monetisation/catalog';
+import type { ShopFocus } from '../logic/shopFocus';
 import { colors, contrast } from '../theme';
 
 /** Platform.OS for one test (jest-expo runs as iOS); put back after each test. */
@@ -25,12 +28,18 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-async function renderShop() {
+async function renderShop(focus?: ShopFocus) {
   await render(
-    <FakeProviders app={{ screen: { name: 'shop' } }}>
-      <ShopScreen />
+    <FakeProviders app={{ screen: { name: 'shop', focus } }}>
+      <ShopScreen focus={focus} />
     </FakeProviders>,
   );
+}
+
+/** True when `a` comes before `b` reading down the page. */
+function above(a: TestInstance, b: TestInstance): boolean {
+  const page = screen.root!.queryAll(() => true);
+  return page.includes(a) && page.includes(b) && page.indexOf(a) < page.indexOf(b);
 }
 
 describe('the Shop', () => {
@@ -94,5 +103,51 @@ describe('the Shop', () => {
     expect(screen.getByRole('tab', { name: 'Plans' })).toBeSelected();
     expect(screen.getByText('Coach Gold')).toBeOnTheScreen();
     expect(await screen.findByRole('button', { name: '$6.99/mo' })).toBeEnabled();
+  });
+});
+
+describe('the Shop opened for a plan', () => {
+  // The Shop's ScrollView in a test is React Native's stand-in, whose scrollTo is a mock shared by every instance.
+  const scrollTo = jest.mocked(ScrollView.prototype.scrollTo);
+  beforeEach(() => {
+    scrollTo.mockClear();
+  });
+  const layOut = (y: number) => fireEvent(screen.getByTestId('shop-plans'), 'layout', { nativeEvent: { layout: { x: 0, y, width: 358, height: 600 } } });
+
+  it('opens on Plans with the plan the player was told about first, and the cards above their explanation', async () => {
+    await renderShop('fourwinds');
+    expect(await screen.findByRole('tab', { name: 'Plans' })).toBeSelected();
+    const plans = screen.getByTestId('shop-plans');
+    expect(within(plans).getAllByTestId(/^product-/).map((card) => card.props.testID)).toEqual(['product-fourwinds.month', 'product-fourwinds.year', 'product-coach.gold.month', 'product-coach.gold.year']);
+    expect(above(plans, screen.getByText(/^Free: the coach at bot tables/))).toBe(true);
+  });
+
+  it('scrolls the plans into view once they are laid out, and only the first time', async () => {
+    await renderShop('gold');
+    await screen.findByTestId('shop-plans');
+    await layOut(640);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenCalledWith({ y: 632, animated: false });
+    expect(scrollTo.mock.contexts[0]).toHaveProperty('props.testID', 'shop');
+    // A later layout (the phone turned, a price arrived) leaves where the player has scrolled to alone.
+    await layOut(700);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not scroll by itself when the player opens Plans', async () => {
+    await renderShop();
+    await fireEvent.press(await screen.findByRole('tab', { name: 'Plans' }));
+    await layOut(640);
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('shows each plan’s description whole, a yearly plan’s billing terms included', async () => {
+    await renderShop('gold');
+    await screen.findByTestId('shop-plans');
+    expect(screen.getByText('黃金教練 年繳 · Coach Gold, billed once a year. Renews every year until cancelled.')).toBeOnTheScreen();
+    for (const plan of SUBSCRIPTIONS) {
+      const line = within(screen.getByTestId(`product-${plan.id}`)).getByText(`${plan.titleZh} · ${plan.description}`);
+      expect(line.props.numberOfLines).toBeUndefined();
+    }
   });
 });

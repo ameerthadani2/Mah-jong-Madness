@@ -1,12 +1,8 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { en, zhTW } from '../i18n/locales';
 import { SUBSCRIPTIONS, productText } from '../monetisation/catalog';
 import { plansInOrder, shopTabFor } from './shopFocus';
 import { translator } from './translator.fixture';
-
-const read = (rel: string) => readFileSync(join(__dirname, '..', rel), 'utf8');
 
 describe('arriving at the Shop for a plan', () => {
   it('opens on the Plans tab, and on Diamonds when nothing sent the player', () => {
@@ -21,21 +17,9 @@ describe('arriving at the Shop for a plan', () => {
     expect(plansInOrder(SUBSCRIPTIONS, undefined)).toEqual(SUBSCRIPTIONS);
   });
 
-  it('"See plans" after a used Puzzle Rush or hand review names the plan that lifts the limit', () => {
-    // Puzzle Rush's "See Coach plans" opening the Shop on Coach Gold is rendered in src/screens/Puzzles.render.test.tsx.
-    // The used hand review's "See plans" opening the Shop on The Four Winds Club is rendered in src/screens/Review.render.test.tsx.
-    for (const f of ['screens/PuzzleScreens.tsx', 'screens/ReviewScreen.tsx']) expect(read(f), f).not.toMatch(/app\.go\(\{ name: 'shop' \}\)/);
-  });
-
-  it('shows the plan cards above their explanation and scrolls them into view', () => {
-    const shop = read('screens/ShopScreen.tsx');
-    const plans = shop.indexOf('testID="shop-plans"');
-    expect(plans).toBeGreaterThan(0);
-    expect(shop.indexOf("t('shop.coach.body')")).toBeGreaterThan(plans);
-    expect(shop).toMatch(/onLayout=\{\(e\) => showPlans\(e\.nativeEvent\.layout\.y\)\}/);
-    expect(shop).toMatch(/scroller\.current\?\.scrollTo\(/);
-    expect(shop).toMatch(/plansInOrder\(SUBSCRIPTIONS, focus\)/);
-  });
+  // Puzzle Rush's "See Coach plans" opening the Shop on Coach Gold is rendered in src/screens/Puzzles.render.test.tsx.
+  // The used hand review's "See plans" opening the Shop on The Four Winds Club is rendered in src/screens/Review.render.test.tsx.
+  // The plan cards above their explanation, scrolled into view, are rendered in src/screens/Shop.render.test.tsx.
 
   it('the Rush limit names the plan as the Shop does, in both languages', () => {
     const t = translator('en');
@@ -43,7 +27,7 @@ describe('arriving at the Shop for a plan', () => {
     const z = translator('zh-TW');
     expect(z('shop.rushUsed', { plan: z('shop.tiers.gold') })).toContain(zhTW.shop.tiers.gold);
     expect(zhTW.shop.products.coach_gold_month.title).toBe(zhTW.shop.tiers.gold);
-    expect(read('screens/PuzzleScreens.tsx')).toMatch(/t\('shop\.rushUsed', \{ plan: t\('shop\.tiers\.gold'\) \}\)/);
+    // Puzzle Rush saying it, in both languages, once the free run is used is rendered in src/screens/Puzzles.render.test.tsx.
   });
 });
 
@@ -59,11 +43,5 @@ describe('a yearly plan', () => {
     expect(JSON.stringify(en.shop)).not.toMatch(/billed once\./);
   });
 
-  it('shows a plan card\'s terms whole', () => {
-    // Every card's description is shown whole now (a plan's carries its billing terms): no line limit on it at all.
-    const shop = read('screens/ShopScreen.tsx');
-    const line = shop.slice(shop.indexOf('<Text style={[styles.sub, fontFor(sub'), shop.indexOf('{sub}'));
-    expect(line).toContain('styles.sub');
-    expect(line).not.toMatch(/numberOfLines/);
-  });
+  // A plan card showing its terms whole, with no line limit, is rendered in src/screens/Shop.render.test.tsx.
 });

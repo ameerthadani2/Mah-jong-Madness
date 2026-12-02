@@ -9,6 +9,7 @@ import { tileName } from '../logic/puzzle';
 import { FakeProviders } from '../test/providers';
 import { DEFAULT_PROGRESS, type Progress } from '../storage';
 import { canUse, consume, EMPTY_WALLET, type Wallet } from '../monetisation/wallet';
+import { setLocalePreference } from '../i18n';
 import type { AppState } from '../app-state';
 
 /**
@@ -118,6 +119,17 @@ describe('Puzzle Rush', () => {
     expect(calls.go).toHaveBeenLastCalledWith({ name: 'shop', focus: 'gold' });
     await fireEvent.press(screen.getByRole('button', { name: 'Daily puzzle instead' }));
     expect(calls.go).toHaveBeenLastCalledWith({ name: 'daily' });
+  });
+
+  it('once the free run is used, names Coach Gold as what makes it unlimited, as the Shop names the plan, in both languages', async () => {
+    await renderRush({ wallet: consume(EMPTY_WALLET, 'rush') });
+    expect(screen.getByText('Free accounts get one Puzzle Rush a day. Coach Gold makes it unlimited.')).toBeOnTheScreen();
+    try {
+      await act(async () => setLocalePreference('zh-TW'));
+      expect(screen.getByText('免費帳號每天可以玩一次謎題衝刺。訂閱「黃金教練」就不限次數。')).toBeOnTheScreen();
+    } finally {
+      await act(async () => setLocalePreference('auto'));
+    }
   });
 
   it('once the free run is used, says when the next one comes: midnight UTC, in the player’s local time', async () => {
