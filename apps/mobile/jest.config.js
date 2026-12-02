@@ -15,8 +15,12 @@ module.exports = {
   setupFiles: ['<rootDir>/jest.setup.js'],
   // Under coverage (the root `npm run coverage`, which CI runs) the render tests run several times slower, and the
   // first test of a file pays for loading its screen under instrumentation: each test gets more time then, as the
-  // vitest configs give theirs. A plain `npm run test:render` keeps jest's 5 s, so a slow test still shows locally.
-  testTimeout: process.env.COVERAGE ? 60_000 : 5_000,
+  // vitest configs give theirs. CI then runs them plain as well (`npm run test:render`), with no plain transform in
+  // jest's cache yet, so the first test of a file waits for its screen to be transformed: 2.2 to 2.7 s for the result
+  // sheet and about 2 s for Clubs on a machine as fast as an ordinary runner (0.3 s once cached; measured 2026-12-02),
+  // and the slow runners of 27 November took 1.8 times as long. A plain run on CI (GitHub sets CI) gets 20 s a test
+  // for that. Anywhere else it keeps jest's 5 s, so a slow test still shows locally.
+  testTimeout: process.env.COVERAGE ? 60_000 : process.env.CI ? 20_000 : 5_000,
   // `npm run coverage:render` (and the root `npm run coverage`) measures the .tsx screens and components the render
   // tests reach; the .ts modules are vitest's ground. Floors sit about two points under the figures measured when they
   // were set (docs/ARCHITECTURE.md). Measured 2026-11-17, once the daily puzzle, Quick match, Home's own buttons and the
