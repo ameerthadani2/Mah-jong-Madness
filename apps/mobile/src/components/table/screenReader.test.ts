@@ -1,11 +1,7 @@
-import { readFileSync } from 'fs';
-import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import { announcesOn } from './announcePolicy';
 import { reactionShouldPlay, REACTION_FRESH_MS } from './feel';
 import { tileLabel } from './tileLabel';
-
-const read = (p: string) => readFileSync(join(__dirname, p), 'utf8');
 
 describe('screen readers at the table', () => {
   it('names every tile in the UI language', () => {
@@ -23,15 +19,11 @@ describe('screen readers at the table', () => {
     expect(announcesOn('android')).toBe(false);
     expect(announcesOn('web')).toBe(false);
     // A call-out banner announced on iOS and left to its live region on Android: src/components/table/CallBanner.render.test.tsx.
-    expect(read('../../screens/TableScreen.tsx')).toMatch(/useAnnounce\(linkBanner\)/);
+    // The connection banner likewise: src/screens/TableLinkBannerA11y.render.test.tsx.
     // That an announcement reaches iOS's screen reader is rendered in src/components/SharedA11y.render.test.tsx.
   });
 
-  it('respects reduce motion in every animated table piece', () => {
-    for (const f of ['./Motion.tsx', './CallBanner.tsx', '../SeatMotion.tsx', '../Celebrations.tsx']) expect(read(f), f).toMatch(/useReducedMotion\(\)/);
-    expect(read('../../display/reducedMotion.ts')).toMatch(/isReduceMotionEnabled/);
-    expect(read('../../display/reducedMotion.ts')).toMatch(/reduceMotionChanged/);
-  });
+  // Every animated table piece under the system's reduce motion setting: src/components/table/ReduceMotion.render.test.tsx.
 });
 
 describe('seat reactions', () => {
