@@ -1,15 +1,18 @@
-import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import React from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import { DEFAULT_RULES, RULE_LIMITS, type RuleSet } from '@mjm/engine';
 import { SettingsScreen } from './SettingsScreen';
-import { FakeProviders } from '../test/providers';
+import { FakeProviders, sessionClient } from '../test/providers';
 import { DisplayScaleProvider, displayScale } from '../display/DisplayScale';
 import { DEFAULT_PROFILE, DEFAULT_SETTINGS, type Settings } from '../storage';
 import { en } from '../i18n/locales';
+import { consent, telemetryAvailable } from '../telemetry';
+import { storeServer } from '../monetisation/server';
 import type { SupportContact } from '../legal/support';
 import type { AppState } from '../app-state';
+import type { AuthContextValue } from '../auth/AuthProvider';
 
 // The build's support contact (src/legal/support.ts reads it once from the build): none, as in a test build, unless a
 // test names one.
@@ -27,12 +30,12 @@ afterEach(() => {
   mockSupport = null;
 });
 
-async function renderSettings(app: Partial<AppState> = {}) {
+async function renderSettings(app: Partial<AppState> = {}, auth: Partial<AuthContextValue> = {}) {
   const setSettings = jest.fn<(s: Settings) => void>();
   const go = jest.fn();
   await render(
     <DisplayScaleProvider>
-      <FakeProviders app={{ setSettings, go, screen: { name: 'settings' }, ...app }}>
+      <FakeProviders app={{ setSettings, go, screen: { name: 'settings' }, ...app }} auth={auth}>
         <SettingsScreen />
       </FakeProviders>
     </DisplayScaleProvider>,
@@ -188,5 +191,52 @@ describe('Settings legal card', () => {
     const card = within(screen.getByTestId('settings-legal'));
     expect(card.getByRole('button', { name: 'Contact support' })).toBeOnTheScreen();
     expect(card.queryByText('If you think this is a mistake, contact support.')).toBeNull();
+  });
+});
+
+describe('Settings privacy switches', () => {
+  // A build with both telemetry keys: a test build has none, and then the two switches are not shown.
+  const was = { ...telemetryAvailable };
+  beforeAll(() => {
+    Object.assign(telemetryAvailable, { analytics: true, crash: true });
+  });
+  afterAll(() => {
+    Object.assign(telemetryAvailable, was);
+  });
+  beforeEach(async () => {
+    await consent.load();
+    consent.dispatch({ type: 'reset' });
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+  const signedIn = { status: 'guest' as const, client: sessionClient('u-1'), user: { id: 'u-1' } as AuthContextValue['user'] };
+
+  it('switch usage statistics and crash reports on and off, each on its own, and tell the server the statistics choice', async () => {
+    const send = jest.spyOn(storeServer, 'sendAnalyticsConsent').mockResolvedValue(undefined as never);
+    await renderSettings({}, signedIn);
+    const stats = () => screen.getByRole('switch', { name: 'Share usage statistics' });
+    const crashes = () => screen.getByRole('switch', { name: 'Send crash reports' });
+    expect(stats()).not.toBeChecked();
+    expect(crashes()).not.toBeChecked();
+    await fireEvent.press(stats());
+    expect(consent.effective).toEqual({ analytics: true, crash: false });
+    expect(stats()).toBeChecked();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ auth: signedIn.client }), true);
+    // Crash reports are this phone's own business: the server is not told.
+    await fireEvent.press(crashes());
+    expect(consent.effective).toEqual({ analytics: true, crash: true });
+    expect(send).toHaveBeenCalledTimes(1);
+    await fireEvent.press(stats());
+    expect(consent.effective).toEqual({ analytics: false, crash: true });
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ auth: signedIn.client }), false);
+  });
+
+  it('keep the choice on the phone with no server session, and send nothing', async () => {
+    const send = jest.spyOn(storeServer, 'sendAnalyticsConsent').mockResolvedValue(undefined as never);
+    await renderSettings();
+    await fireEvent.press(screen.getByRole('switch', { name: 'Share usage statistics' }));
+    expect(consent.effective.analytics).toBe(true);
+    expect(send).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { en, zhTW } from '../i18n/locales';
 import { CONSENT_KEY, ConsentStore, DEFAULT_CONSENT, consentReducer, effectiveConsent, parseConsent, shouldAskConsent, type KeyValueStore } from './consent';
@@ -125,19 +123,11 @@ describe('consent state machine', () => {
 });
 
 describe('the one-time privacy question on screen', () => {
-  const read = (rel: string) => readFileSync(join(__dirname, '..', rel), 'utf8');
-
   // Rendered in src/screens/Home.render.test.tsx: Home shows the question after the age gate and only until it is
-  // answered, either answer is recorded, and the server is told when there is a session. What stays here is how the
-  // two buttons look (the same kind and width) and the wording in both languages.
-  it('has a neutral question and two equal buttons', () => {
-    const q = read('components/ConsentQuestion.tsx');
-    const buttons = [...q.matchAll(/<Button testID="consent-(no|yes)" kind="(\w+)" title=\{t\('privacy\.ask\.(no|yes)'\)\} onPress=\{\(\) => answer\((false|true)\)\} style=\{styles\.button\} \/>/g)];
-    expect(buttons.map((b) => [b[1], b[2], b[4]])).toEqual([
-      ['no', 'secondary', 'false'],
-      ['yes', 'secondary', 'true'],
-    ]);
-    expect(q).toMatch(/button: \{ flex: 1 \}/);
+  // answered, either answer is recorded, and the server is told when there is a session. The two buttons looking alike
+  // (the same kind and width, No first) is rendered in src/components/ConsentQuestion.render.test.tsx. What stays here
+  // is the wording in both languages.
+  it('has a neutral question and two answers of about the same length', () => {
     for (const locale of [en, zhTW]) {
       expect(locale.privacy.ask.yes.length).toBeGreaterThan(0);
       expect(locale.privacy.ask.no.length).toBeGreaterThan(0);
@@ -147,34 +137,8 @@ describe('the one-time privacy question on screen', () => {
     expect(en.privacy.ask.body).toMatch(/off unless you say yes/i);
   });
 
-  it('keeps the two switches in Settings, where they still sync the choice to the server', () => {
-    const toggles = read('components/PrivacyToggles.tsx');
-    expect(toggles).toMatch(/consent\.dispatch\(\{ type: 'analytics', on \}\)/);
-    expect(toggles).toMatch(/consent\.dispatch\(\{ type: 'crash', on \}\)/);
-    expect(toggles).toMatch(/sendAnalyticsConsent\(/);
-    expect(read('screens/SettingsScreen.tsx')).toMatch(/<PrivacyToggles \/>/);
-    expect(read('auth/AuthProvider.tsx')).toMatch(/sendAnalyticsConsent\(\{ base, auth: client \}, consent\.effective\.analytics\)/);
-  });
+  // The two switches in Settings, and the choice they send the server, are rendered in src/screens/Settings.render.test.tsx;
+  // the choice sent once the account is known, in src/auth/AuthProvider.render.test.tsx.
 });
 
-describe('the crash reporter around the app', () => {
-  const native = readFileSync(join(__dirname, 'platform.native.ts'), 'utf8');
-
-  it('wraps the root whenever the build can report crashes, not only when reports had already started at launch', () => {
-    expect(native).toMatch(/wrapRoot: \(root\) => \(crashConfigured \? Sentry\.wrap\(root\) : root\)/);
-    expect(native).not.toMatch(/wrapRoot: \(root\) => \(sentryStarted/);
-    // The flag is set as soon as a DSN is seen, before anything starts.
-    expect(native).toMatch(/if \(!dsn\) return null;\n\s+crashConfigured = true;/);
-  });
-
-  it('still starts the reporter only from start(), which the client calls once the player has agreed', () => {
-    const init = native.indexOf('Sentry.init(');
-    const start = native.indexOf('const start = () => {');
-    const stop = native.indexOf('const stop = async () => {');
-    expect(start).toBeGreaterThan(0);
-    expect(init).toBeGreaterThan(start);
-    expect(init).toBeLessThan(stop);
-    expect(native.match(/Sentry\.init\(/g)).toHaveLength(1);
-    expect(native).toMatch(/beforeSend: \(event\) => \(allowed\(\) \? event : null\)/);
-  });
-});
+// The crash reporter around the app (./platform.native.ts) is run with stand-ins for its SDKs in ./platform.native.test.ts.
