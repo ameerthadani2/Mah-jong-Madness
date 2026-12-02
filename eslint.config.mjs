@@ -98,6 +98,18 @@ const OWNED_CONTROLS = [
   },
 ];
 
+// React Native's own Text, which only components/Text.tsx wraps.
+const RN_TEXT = { name: 'react-native', importNames: ['Text'], message: "Draw text with the app's Text (src/components/Text.tsx), not React Native's." };
+// What opens a connection to the game server, and the files allowed to call it.
+const ONLINE_SESSION = {
+  regex: '(^|/)session$',
+  importNames: ['createOnlineSession', 'startQuickMatch', 'connectSignaling', 'requestHostedRoom'],
+  message: 'Only the screens that consult the online guard may open a game-server session: see ONLINE_ENTRIES in eslint.config.mjs.',
+};
+const ONLINE_ENTRIES = listed(
+  ...['screens/HomeScreen.tsx', 'screens/OnlineScreen.tsx', 'screens/ClubsScreen.tsx', 'screens/QuickMatchScreen.tsx', 'push/PushBridge.tsx'].map((f) => `apps/mobile/src/${f}`),
+);
+
 // no-restricted-syntax takes one list per file, and a later block replaces an earlier one's list, so each block names
 // every group that applies to its files.
 const restrict = (...groups) => ({ 'no-restricted-syntax': ['error', ...groups.flat()] });
@@ -193,11 +205,16 @@ export default tseslint.config(
       // Screens and components draw text through the app's Text (src/components/Text.tsx), which gives Chinese the
       // system's heavy face and keeps scoring terms, tile names and numbers with units whole. React Native's own Text
       // would bring back the thin Chinese titles of the showcase review of 20 November. Tests may render it directly.
-      'no-restricted-imports': [
-        'error',
-        { paths: [{ name: 'react-native', importNames: ['Text'], message: "Draw text with the app's Text (src/components/Text.tsx), not React Native's." }] },
-      ],
+      // And every way onto the game server goes through the online guard (age answer, block, sign-in): only the files
+      // in ONLINE_ENTRIES, each of which consults it, may open an online session or a quick match.
+      'no-restricted-imports': ['error', { paths: [RN_TEXT], patterns: [ONLINE_SESSION] }],
     },
+  },
+  {
+    // The ways onto the game server. Each consults the online guard (useOnlineGuard, or onlineEntry outside a render),
+    // and its render tests show the guard stopping it; a file added here must do both.
+    files: ONLINE_ENTRIES,
+    rules: { 'no-restricted-imports': ['error', { paths: [RN_TEXT] }] },
   },
   {
     // The one file that wraps React Native's Text.
