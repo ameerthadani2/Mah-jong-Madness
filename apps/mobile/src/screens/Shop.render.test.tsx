@@ -97,6 +97,12 @@ describe('the Shop', () => {
     expect(contrast(flat(note).color!, colors.cream)).toBeGreaterThanOrEqual(4.5);
   });
 
+  it('links the Terms of Service and the Privacy Policy', async () => {
+    await renderShop();
+    expect(await screen.findByRole('link', { name: 'Terms of Service' })).toBeOnTheScreen();
+    expect(screen.getByRole('link', { name: 'Privacy Policy' })).toBeOnTheScreen();
+  });
+
   it('shows each plan with its price per month or year', async () => {
     await renderShop();
     await fireEvent.press(await screen.findByRole('tab', { name: 'Plans' }));

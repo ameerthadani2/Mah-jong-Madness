@@ -1,5 +1,3 @@
-import { readFileSync } from 'fs';
-import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import { en, zhTW } from '../i18n/locales';
 import { translator } from '../logic/translator.fixture';
@@ -150,8 +148,7 @@ describe('terms and privacy', () => {
         expect(legalDocument(doc, locale, 'help@example.com').version).toMatch(/^DRAFT /);
       }
     }
-    expect(readFileSync(join(__dirname, 'LegalScreen.tsx'), 'utf8')).toMatch(/legalDocument\(doc, locale, supportAddress\(SUPPORT\)\)/);
-    expect(readFileSync(join(__dirname, 'LegalScreen.tsx'), 'utf8')).toMatch(/legal\.draftBanner/);
+    // The legal screen printing the build's address, under the draft banner, is rendered in src/legal/LegalScreen.render.test.tsx.
   });
 
   it('the terms carry the no-monetary-value sentence the Shop, Clubs and standings show', () => {
@@ -163,12 +160,9 @@ describe('terms and privacy', () => {
     expect(en('legal.draftBanner')).toMatch(/^DRAFT — pending counsel review/);
   });
 
-  it('the notice is rendered on the Shop, Clubs (list and standings) and Settings screens', () => {
-    const read = (f: string) => readFileSync(join(__dirname, '..', 'screens', f), 'utf8');
-    expect(read('ClubsScreen.tsx').match(/<NoValueNotice/g)?.length).toBe(2);
-    expect(read('SettingsScreen.tsx')).toContain('<LegalLinks');
-    expect(read('ShopScreen.tsx')).toContain('<LegalLinks');
-  });
+  // The notice and the Terms and Privacy links on screen are rendered with each screen that shows them: the Shop
+  // (src/screens/Shop.render.test.tsx), the Clubs list and a club's standings (src/screens/ClubsNotices.render.test.tsx)
+  // and Settings (src/screens/Settings.render.test.tsx).
 });
 
 describe('reports', () => {

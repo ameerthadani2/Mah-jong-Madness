@@ -160,3 +160,15 @@ describe('Settings house rules', () => {
     }
   });
 });
+
+describe('Settings legal card', () => {
+  it('links the Terms of Service and the Privacy Policy, and says diamonds and points have no monetary value', async () => {
+    await renderSettings();
+    const card = within(screen.getByTestId('settings-legal'));
+    expect(card.getByRole('link', { name: 'Privacy Policy' })).toBeOnTheScreen();
+    expect(card.getByText('Diamonds and points have no monetary value and cannot be redeemed or transferred.')).toBeOnTheScreen();
+    // A link opens the bundled text in a build with no published page.
+    await fireEvent.press(card.getByRole('link', { name: 'Terms of Service' }));
+    expect(screen.getByTestId('legal-terms')).toBeOnTheScreen();
+  });
+});
