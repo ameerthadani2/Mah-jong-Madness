@@ -1,11 +1,7 @@
-import { readFileSync } from 'fs';
-import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import { secondsLeft } from '../../game/useTable';
 import { clockNoticeMessage, clockUrgent, nextClockNotice, timerFraction, turnCountdown, type ClockNotice, type TurnClock } from './turnClock';
 import { en, zhTW } from '../../i18n/locales';
-
-const read = (p: string) => readFileSync(join(__dirname, p), 'utf8');
 
 describe('turn clock', () => {
   it('counts whole seconds down to zero and never below', () => {
@@ -25,16 +21,7 @@ describe('turn clock', () => {
     expect(clockUrgent(30, { ...turn, bank: true })).toBe(true);
   });
 
-  it('keeps the per-second countdown out of the table screen, so only the clock leaves re-render', () => {
-    const screen = read('../../screens/TableScreen.tsx');
-    expect(screen).not.toMatch(/useCountdown\(|useTurnCountdown\(/);
-    expect(screen).not.toMatch(/useClockTick\(/);
-    // My own move is counted by the table client's own clock.
-    expect(screen).toMatch(/myMove \? \{ own: session\.client \}/);
-    // The leaves that do count down.
-    expect(read('./ClockParts.tsx')).toMatch(/useTurnCountdown\(/);
-    expect(read('../TableParts.tsx')).toMatch(/useTurnCountdown\(/);
-  });
+  // The chip and my seat's ring counting down, on the table client's own clock, while the table screen does not re-render: src/screens/TableClock.render.test.tsx.
 });
 
 describe('my own clock (TurnClock.own: the table client’s own clock)', () => {
@@ -105,13 +92,7 @@ describe('what a screen reader hears about the clock', () => {
     expect(nextClockNotice(null, 9, { deadline: 3_000_000, total: 15, bank: false })).toBeNull();
   });
 
-  it('never makes a piece that follows the clock a live region: the notices have a region of their own', () => {
-    // The ticking chip (named with the seconds left) not being a live region, and the notices' own polite region, are
-    // rendered in src/screens/TablePlay.render.test.tsx ("shows my clock ..."). What stays here: the seat plates'
-    // rings in TableParts.tsx follow the clock too, and none of them is a live region (a sweep over the file, since a
-    // render shows only the seats on the clock at that moment).
-    expect(read('../TableParts.tsx').match(/accessibilityLiveRegion/g) ?? []).toHaveLength(0);
-  });
+  // No piece that follows the clock is a live region: the chip in src/screens/TablePlay.render.test.tsx ("shows my clock ..."), the seat plates in src/components/table/SeatClock.render.test.tsx.
 
   it('has the sentences in both languages', () => {
     for (const locale of [en, zhTW]) {
