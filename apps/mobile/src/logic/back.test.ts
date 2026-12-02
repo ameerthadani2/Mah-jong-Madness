@@ -69,13 +69,6 @@ describe('the next hand dealt while Review or Fair play is open', () => {
     expect(justReturned({ name: 'review', returnedAt: 1000 }, 1500)).toBe(false);
   });
 
-  it('is watched by the app provider for every table, and said on the table', async () => {
-    const { readFileSync } = await import('fs');
-    const { join } = await import('path');
-    const provider = readFileSync(join(__dirname, '../app-state.tsx'), 'utf8');
-    expect(provider).toContain('if (waiting && !betweenHands(st)) setStack((stk) => backToDealtTable(stk, Date.now()) as Screen[]);');
-    const table = readFileSync(join(__dirname, '../screens/TableScreen.tsx'), 'utf8');
-    expect(table).toContain("justReturned(app.screen, Date.now())");
-    expect(table).toContain("t('table.nextHandStarted')");
-  });
+  // The app provider taking the player back to the table, and the table saying so for a few seconds: rendered in
+  // src/AppBack.render.test.tsx.
 });
