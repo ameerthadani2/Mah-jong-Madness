@@ -77,6 +77,18 @@ async function renderFairness(session: Session | null) {
   );
 }
 
+/** Whether `a` comes before `b` in the order the screen is read (its tree, depth first). */
+function readsBefore(a: unknown, b: unknown): boolean {
+  type Node = { children: Array<Node | string> };
+  const order: unknown[] = [];
+  const walk = (n: Node) => {
+    order.push(n);
+    for (const c of n.children) if (typeof c !== 'string') walk(c);
+  };
+  walk(screen.root as unknown as Node);
+  return order.indexOf(a) >= 0 && order.indexOf(a) < order.indexOf(b);
+}
+
 beforeEach(async () => {
   backs = 0;
   await AsyncStorage.clear();
@@ -188,11 +200,13 @@ describe('the fair play screen', () => {
     expect(screen.getByTestId('fairness-end-unverified')).toHaveTextContent(/^比賽已經結束，但最終分數不算核對過：這場比賽有一局沒有通過檢查/);
   });
 
-  it('against bots, says the phone deals and checks itself, and calls the fifth share the table', async () => {
+  it('against bots, says the phone deals and checks itself, above the steps written for online tables, and calls the fifth share the table', async () => {
     await renderFairness(fakeSession({ audits: [HANDS[0]] }, 'local').session);
-    expect(screen.getByTestId('fairness-local')).toBeOnTheScreen();
+    const note = screen.getByTestId('fairness-local');
+    expect(note).toHaveTextContent(/your phone deals and checks its own deal/);
+    expect(readsBefore(note, screen.getByText(/^1\. Before each hand your phone picks a secret/))).toBe(true);
     expect(screen.queryByText(/^server commit/)).toBeNull();
-    expect(screen.getByText(/ commit 5555555555555555… secret eeeeeeee…$/)).toBeOnTheScreen();
+    expect(screen.getByText('table commit 5555555555555555… secret eeeeeeee…')).toBeOnTheScreen();
   });
 
   it('speaks Traditional Chinese, the reasons and the count included', async () => {

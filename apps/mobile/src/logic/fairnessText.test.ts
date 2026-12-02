@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { AUDIT_CAVEATS, AUDIT_FAILURES, type AuditFailure } from '@mjm/net';
 import { en, zhTW } from '../i18n/locales';
@@ -232,30 +229,19 @@ describe('final scores this phone could not check', () => {
     expect(translator('zh-TW')('fairness.endUnverified')).toMatch(/無法核對最終分數/);
   });
 
-  it('is what both sheets that show final scores ask before they show the note', () => {
-    const sheet = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'components', 'table', 'ResultSheet.tsx'), 'utf8');
-    // The hand result at the end of a match (both layouts) and the match-over ranking.
-    expect(sheet.match(/<EndUnverifiedNote state=\{state\} testID="result-end-unverified" \/>/g)).toHaveLength(2);
-    expect(sheet.match(/<EndUnverifiedNote state=\{state\} testID="match-end-unverified" \/>/g)).toHaveLength(1);
-    // (`endNote` asks `endUnverified`, and says first whether a hand of the match failed its check.)
-    expect(sheet).toContain('const note = endNote(state);');
-    expect(sheet).toContain('if (!note) return null;');
-  });
+  // Both sheets that show final scores (the last hand's result, in either layout, and the match-over card) show the note
+  // endNote asks for: components/table/ResultSheet.render.test.tsx.
 });
 
 describe('the Fair play screen after a match against bots', () => {
-  const screen = readFileSync(join(__dirname, '..', 'screens', 'FairnessScreen.tsx'), 'utf8');
-
-  it('says the phone dealt and checked its own deal, above the steps written for online tables', () => {
-    expect(screen).toMatch(/const local = app\.session\?\.mode === 'local';/);
-    expect(screen.indexOf('testID="fairness-local"')).toBeGreaterThan(0);
-    expect(screen.indexOf('testID="fairness-local"')).toBeLessThan(screen.indexOf("t('fairness.step1')"));
+  // The screen shows the note above the steps written for online tables, and calls the fifth secret the table's, at a
+  // table against bots only: screens/Fairness.render.test.tsx.
+  it('says in both languages that the phone dealt and checked its own deal', () => {
     expect(translator('en')('fairness.localNote')).toMatch(/your phone deals and checks its own deal/);
     expect(translator('zh-TW')('fairness.localNote')).toMatch(/你的手機自己來/);
   });
 
-  it('does not call the fifth secret a server\'s when no server took part', () => {
-    expect(screen).toMatch(/t\(local \? 'fairness\.table' : 'fairness\.server'\)/);
+  it('has a word for the fifth secret when no server took part', () => {
     expect(translator('en')('fairness.table')).toBe('table');
   });
 

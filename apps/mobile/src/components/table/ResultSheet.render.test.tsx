@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import React from 'react';
 import { Dimensions, Platform, Text } from 'react-native';
-import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { HandResult, TableView, WinRecord } from '@mjm/engine';
-import type { ClientState } from '@mjm/net';
+import { AUDIT_CAVEATS, type ClientState } from '@mjm/net';
 import { MatchOverSheet, ResultSheet } from './ResultSheet';
 import { setLocalePreference } from '../../i18n';
+import { colors } from '../../theme';
 
 const item = (key: string, nameZh: string, nameEn: string, tai: number) => ({ key, nameZh, nameEn, tai });
 const SEATS = ['Mei', 'Ah Hua', 'Old Wang', 'Lin'].map((name, seat) => ({ seat, name }));
@@ -185,7 +186,12 @@ describe('the match-over card after a quick match', () => {
     expect(screen.queryByTestId('match-end-unverified')).toBeNull();
     await rerender(<MatchOverSheet state={{ ...over, matchEndVerified: false, matchFailed: true }} onLeave={() => {}} />);
     expect(screen.getByTestId('match-end-unverified')).toHaveTextContent(/^The match is over, but its final scores are not shown as verified: a hand of this match failed its check/);
+    expect(screen.getByTestId('match-end-unverified')).toHaveStyle({ color: colors.dangerText });
     await rerender(<MatchOverSheet state={{ ...over, matchEndVerified: false, matchFailed: false }} onLeave={() => {}} />);
+    expect(screen.getByTestId('match-end-unverified')).toHaveTextContent(/^The match is over, but your phone could not check the final scores/);
+    expect(screen.getByTestId('match-end-unverified')).toHaveStyle({ color: colors.goldDim });
+    // The last hand could not check the scores it started from (this phone missed earlier hands): nor can the end be.
+    await rerender(<MatchOverSheet state={{ ...over, matchEndVerified: true, matchFailed: false, auditCaveats: [AUDIT_CAVEATS.gap] }} onLeave={() => {}} />);
     expect(screen.getByTestId('match-end-unverified')).toHaveTextContent(/^The match is over, but your phone could not check the final scores/);
   });
 
@@ -213,6 +219,45 @@ describe('the match-over card after a quick match', () => {
       setLocalePreference('auto');
     }
   });
+});
+
+describe('the result sheet of the last hand of a match', () => {
+  // The same note as the match-over card's, beside the hand's scores, in either layout of the sheet.
+  const DRAW: HandResult = { type: 'draw', wins: [], scoreDelta: [0, 0, 0, 0], dealerContinues: true };
+  const ended = (o: Partial<ClientState>) => ({ seats: SEATS, auditStatus: 'ok', auditFailures: [], auditCaveats: [], matchOver: true, matchEndVerified: true, matchFailed: false, ...o }) as unknown as ClientState;
+  const sheet = (state: ClientState) => <ResultSheet result={DRAW} view={{ scores: [0, 0, 0, 0] } as unknown as TableView} state={state} mySeat={0} onNext={() => {}} onLeave={() => {}} onReview={() => {}} onFairness={() => {}} />;
+  const FAILED = /^The match is over, but its final scores are not shown as verified: a hand of this match failed its check/;
+  const UNCHECKED = /^The match is over, but your phone could not check the final scores/;
+
+  for (const [layout, dims] of [
+    ['in one column on a phone', null],
+    ['in two columns on a short landscape phone', { width: 568, height: 320, scale: 2, fontScale: 1 }],
+  ] as const) {
+    it(`says beside the final scores why they are not shown as verified, ${layout}: red when a hand failed its check, amber when the phone could not follow the match`, async () => {
+      const real = Dimensions.get('window');
+      if (dims) Dimensions.set({ window: dims, screen: dims });
+      try {
+        const { rerender } = await render(sheet(ended({ matchEndVerified: false, matchFailed: true })));
+        if (dims) expect(screen.getByTestId('result-sheet')).toHaveStyle({ flexDirection: 'row' });
+        else expect(screen.getByTestId('result-sheet')).not.toHaveStyle({ flexDirection: 'row' });
+        expect(screen.getByTestId('result-end-unverified')).toHaveTextContent(FAILED);
+        expect(screen.getByTestId('result-end-unverified')).toHaveStyle({ color: colors.dangerText });
+        await rerender(sheet(ended({ matchEndVerified: false })));
+        expect(screen.getByTestId('result-end-unverified')).toHaveTextContent(UNCHECKED);
+        expect(screen.getByTestId('result-end-unverified')).toHaveStyle({ color: colors.goldDim });
+        // The last hand could not check the scores it started from (this phone missed earlier hands): nor can the end be.
+        await rerender(sheet(ended({ auditCaveats: [AUDIT_CAVEATS.gap] })));
+        expect(screen.getByTestId('result-end-unverified')).toHaveTextContent(UNCHECKED);
+        // Verified, or no final scores yet: nothing to say.
+        await rerender(sheet(ended({})));
+        expect(screen.queryByTestId('result-end-unverified')).toBeNull();
+        await rerender(sheet(ended({ matchOver: false, matchEndVerified: false })));
+        expect(screen.queryByTestId('result-end-unverified')).toBeNull();
+      } finally {
+        await act(async () => Dimensions.set({ window: real, screen: real }));
+      }
+    });
+  }
 });
 
 describe('the end-of-hand sheets are modal dialogs', () => {
