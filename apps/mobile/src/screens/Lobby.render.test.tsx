@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { DEFAULT_RULES } from '@mjm/engine';
 import type { ClientState } from '@mjm/net';
 import { LobbyScreen } from './LobbyScreen';
 import { createLocalSession, type Session } from '../game/session';
+import { setLocalePreference } from '../i18n';
 import { FakeProviders } from '../test/providers';
 
 /** An online table session as the lobby sees it: the client's state, and the requests it can send. */
@@ -95,5 +96,31 @@ describe('the lobby', () => {
     expect(local.client.state.seats.filter((s) => s.isBot).length).toBe(before + 1);
     await fireEvent.press(screen.getByRole('button', { name: 'Remove' }));
     expect(local.client.state.seats.filter((s) => s.isBot).length).toBe(before);
+  });
+});
+
+describe('the seats in the lobby', () => {
+  afterEach(async () => {
+    await act(async () => setLocalePreference('auto'));
+  });
+  /** A bot named with the host's English label, one named without a label, and a player who typed "(Bot)" into a name. */
+  const table = () => onlineSession({ seat: 0, seats: [seat(0, 'Mei'), seat(1, '阿花 (Bot)', true), seat(2, '老王', true), seat(3, 'Rob (Bot)')] } as unknown as Partial<ClientState>);
+
+  it("name each bot in the reader's language: no English label on the Chinese lobby", async () => {
+    setLocalePreference('zh-TW');
+    await renderLobby(table());
+    expect(screen.getByText('阿花（電腦）')).toBeOnTheScreen();
+    expect(screen.getByText('老王（電腦）')).toBeOnTheScreen();
+    expect(screen.queryByText('阿花 (Bot)')).toBeNull();
+    // A player's name is never touched, whatever it says.
+    expect(screen.getByText('Rob (Bot)')).toBeOnTheScreen();
+    expect(screen.getByText('Mei')).toBeOnTheScreen();
+  });
+
+  it('…and in English', async () => {
+    await renderLobby(table());
+    expect(screen.getByText('阿花 (Bot)')).toBeOnTheScreen();
+    expect(screen.getByText('老王 (Bot)')).toBeOnTheScreen();
+    expect(screen.getByText('Rob (Bot)')).toBeOnTheScreen();
   });
 });

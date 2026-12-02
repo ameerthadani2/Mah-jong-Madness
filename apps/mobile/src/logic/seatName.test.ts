@@ -1,5 +1,3 @@
-import { readFileSync } from 'fs';
-import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import { en, zhTW } from '../i18n/locales';
 import { acrossTagBeside, BOT_NAME_SLOT, botBaseName, botNamer, estimateTextWidth, relLineExtra, relTagLabel, seatDisplayName, seatTagText, SEAT_TAG_CHROME, SIDE_NAME_MIN_SIZE, sideNameSize, withBotLabels } from './seatName';
@@ -44,14 +42,8 @@ describe('bot seat names', () => {
     expect(botNamer(enBot(BOT_NAME_SLOT))('阿明')).toBe('阿明 (Bot)');
   });
 
-  it('is applied where seats are shown: the lobby', () => {
-    // The table naming its bots in the player's language is rendered in src/screens/TablePlay.render.test.tsx ("the seats").
-    for (const screen of ['LobbyScreen.tsx']) {
-      const src = readFileSync(join(__dirname, '../screens', screen), 'utf8');
-      expect(src, screen).toContain("const botLabel = t('common.botName', { name: BOT_NAME_SLOT });");
-      expect(src, screen).toContain('withBotLabels(tableState, botNamer(botLabel))');
-    }
-  });
+  // Applied where seats are shown, the bots named in the reader's language: rendered in src/screens/Lobby.render.test.tsx
+  // ("the seats in the lobby") and src/screens/TablePlay.render.test.tsx ("the seats").
 });
 
 describe('a seat name tag', () => {
