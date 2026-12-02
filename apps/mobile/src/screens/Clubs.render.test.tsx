@@ -7,6 +7,7 @@ import { ClubScreen, ClubsScreen } from './ClubsScreen';
 import { clubsApi, PENDING_POLL_MS, type Club, type ClubListing, type ClubMember } from '../api/clubs';
 import { FakeProviders, sessionClient } from '../test/providers';
 import { setLocalePreference } from '../i18n';
+import { resetAgeGateForTests } from '../legal/useAgeGate';
 import { RemoteConfigProvider } from '../telemetry/RemoteConfig';
 import type { AppState } from '../app-state';
 import type { AuthContextValue } from '../auth/AuthProvider';
@@ -57,6 +58,7 @@ beforeEach(async () => {
   await AsyncStorage.clear();
   // An adult who answered the age gate: the online screens ask before anything reaches the server.
   await AsyncStorage.setItem('mjm.age', JSON.stringify({ birthYear: 1990, at: 0, synced: true }));
+  resetAgeGateForTests();
   storeEnabled = false;
   // The stand-in network answers the remote config and nothing else (every club call is a spy below).
   (globalThis as unknown as { fetch: unknown }).fetch = jest.fn(async (url: string) =>
@@ -321,5 +323,50 @@ describe('reading a club again', () => {
       jest.advanceTimersByTime(PENDING_POLL_MS * 3);
     });
     expect(mine.mock.calls.length).toBe(settled);
+  });
+});
+
+describe('the online guard in front of the clubs', () => {
+  /** A device that has never answered the age question (an install from before the gate). */
+  async function noAgeAnswer() {
+    await AsyncStorage.removeItem('mjm.age');
+    resetAgeGateForTests();
+  }
+
+  it('Clubs asks the age first when it was never answered, and nothing reaches the server', async () => {
+    await noAgeAnswer();
+    const mine = jest.spyOn(clubsApi, 'mine');
+    const ensure = jest.fn(async () => true);
+    await render(
+      <FakeProviders app={{ screen: { name: 'clubs' } }} auth={{ ...signedIn, ensure }}>
+        <ClubsScreen />
+      </FakeProviders>,
+    );
+    expect(await screen.findByTestId('age-gate')).toBeOnTheScreen();
+    expect(ensure).not.toHaveBeenCalled();
+    expect(mine).not.toHaveBeenCalled();
+  });
+
+  it('a club opened from a link asks the age first, and reads nothing from the server', async () => {
+    await noAgeAnswer();
+    const get = jest.spyOn(clubsApi, 'get');
+    await render(
+      <FakeProviders app={{ screen: { name: 'club', code: 'AB12' } }} auth={signedIn}>
+        <ClubScreen code="AB12" />
+      </FakeProviders>,
+    );
+    expect(await screen.findByTestId('age-gate')).toBeOnTheScreen();
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('a club asks an account that must sign in again to do so, and reads nothing from the server', async () => {
+    const get = jest.spyOn(clubsApi, 'get');
+    await render(
+      <FakeProviders app={{ screen: { name: 'club', code: 'AB12' } }} auth={{ ...signedIn, status: 'signed_out' }}>
+        <ClubScreen code="AB12" />
+      </FakeProviders>,
+    );
+    expect(await screen.findByTestId('sign-in-prompt')).toBeOnTheScreen();
+    expect(get).not.toHaveBeenCalled();
   });
 });

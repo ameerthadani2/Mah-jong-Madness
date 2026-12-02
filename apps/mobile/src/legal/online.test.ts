@@ -1,5 +1,3 @@
-import { readFileSync } from 'fs';
-import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import { gatingScreen, onlineEntry, type OnlineEntryInputs } from './online';
 
@@ -38,34 +36,7 @@ describe('online entry guard', () => {
   });
 });
 
-/**
- * Every way onto the game server goes through the guard: a screen that calls createOnlineSession (or
- * loads a club) must read it, and the push bridge must consult it outside a render. A static check, so a
- * new entry point cannot forget the gate without failing here.
- */
-describe('online entry points', () => {
-  const src = join(__dirname, '..');
-  const read = (p: string) => readFileSync(join(src, p), 'utf8');
-
-  it('Home (resume), Online, Clubs, a club screen and the push bridge all consult the guard', () => {
-    for (const screen of ['screens/HomeScreen.tsx', 'screens/OnlineScreen.tsx', 'screens/ClubsScreen.tsx']) {
-      const code = read(screen);
-      expect(code, screen).toContain('createOnlineSession');
-      expect(code, screen).toContain('useOnlineGuard()');
-    }
-    // ClubScreen is in ClubsScreen.tsx: both components read the guard (two calls).
-    expect(read('screens/ClubsScreen.tsx').match(/useOnlineGuard\(\)/g)).toHaveLength(2);
-    const bridge = read('push/PushBridge.tsx');
-    expect(bridge).toContain('createOnlineSession');
-    expect(bridge).toContain('onlineEntry(');
-    expect(bridge).toContain('ageGateLoaded()');
-  });
-
-  it('no other screen opens an online session', () => {
-    const guarded = new Set(['HomeScreen.tsx', 'OnlineScreen.tsx', 'ClubsScreen.tsx']);
-    for (const f of ['LobbyScreen.tsx', 'TableScreen.tsx', 'SettingsScreen.tsx', 'ShopScreen.tsx', 'ReviewScreen.tsx']) {
-      if (guarded.has(f)) continue;
-      expect(read(join('screens', f)), f).not.toContain('createOnlineSession(');
-    }
-  });
-});
+// Every way onto the game server goes through the guard, rendered with each screen while the guard says no: Online
+// (screens/Online.render.test.tsx), Clubs and a club (screens/Clubs.render.test.tsx), Home's Resume
+// (screens/HomeOnline.render.test.tsx) and a tapped notification (push/PushBridge.render.test.tsx). The lobby, the table,
+// Settings, the Shop and Review open no socket to the server whatever is pressed on them (OnlineEntry.render.test.tsx).

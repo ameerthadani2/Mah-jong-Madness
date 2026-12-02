@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { en, zhTW } from '../i18n/locales';
-import { readFileSync } from 'fs';
-import { join } from 'path';
 import { hudShowsCode, lobbyControls, lobbySeated } from './lobby';
 
 describe('what the lobby offers', () => {
@@ -36,25 +34,10 @@ describe('a lobby without a seat', () => {
   // A refused seat shows the reason and Back only, with no share code, Add bot or Start: rendered in
   // src/screens/Lobby.render.test.tsx ("shows only the reason and Back when the table refused the seat").
 
-  it('is never opened by a join the table refused: Online, Home and a followed link wait for the seat first', () => {
-    for (const file of ['../screens/OnlineScreen.tsx', '../screens/HomeScreen.tsx', '../push/PushBridge.tsx']) {
-      const src = readFileSync(join(__dirname, file), 'utf8');
-      const made = src.indexOf('await createOnlineSession(');
-      const waited = src.indexOf('await seatOrRefusal(session);', made);
-      const shown = src.indexOf("go({ name: 'lobby' })", made);
-      expect(made, file).toBeGreaterThan(0);
-      expect(waited, file).toBeGreaterThan(made);
-      expect(shown, file).toBeGreaterThan(waited);
-    }
-  });
-
-  it('a table link that cannot be followed lands with the reason, not on a bare screen', () => {
-    const src = readFileSync(join(__dirname, '../push/PushBridge.tsx'), 'utf8');
-    expect(src).toContain('fallback(tableError(e, t));');
-    expect(src).toMatch(/\{ name: 'online', notice \}/);
-    expect(src).toMatch(/\{ name: 'club', code: plan\.club, notice \}/);
-    // Online showing the reason it was handed is rendered in src/screens/Online.render.test.tsx.
-  });
+  // Online, Home's Resume and a tapped notification wait for the table to seat the player before they open the lobby:
+  // rendered in src/screens/Online.render.test.tsx, src/screens/HomeOnline.render.test.tsx and
+  // src/push/PushBridge.render.test.tsx. A notification that cannot be followed lands on Online or the table's club with
+  // the reason (PushBridge.render.test.tsx), and Online shows it ("shows why a table link could not be followed").
 });
 
 describe('the table code in the table header', () => {
@@ -73,9 +56,7 @@ describe('the table code in the table header', () => {
     expect(hudShowsCode({ roomCode: 'ABC123' }, true)).toBe(false);
   });
 
-  it('is what the header asks, with the table kind passed down from the table screen', () => {
-    // The header showing the code at a private table and hiding it at a quick-match one is rendered in
-    // src/components/table/TableHud.render.test.tsx; the table screen passing the table kind down stays checked here.
-    expect(readFileSync(join(__dirname, '../screens/TableScreen.tsx'), 'utf8')).toContain('quickMatch={session.quickMatch === true}');
-  });
+  // The header showing the code at a private table and hiding it at a quick-match one is rendered in
+  // src/components/table/TableHud.render.test.tsx, and with the table kind the table screen passes it in
+  // src/screens/QuickMatchHud.render.test.tsx.
 });

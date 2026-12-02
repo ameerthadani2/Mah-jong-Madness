@@ -2,17 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import React from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import type { ClientState } from '@mjm/net';
 import { OnlineScreen } from './OnlineScreen';
 import * as sessions from '../game/session';
+import { resetAgeGateForTests } from '../legal/useAgeGate';
 import { FakeProviders } from '../test/providers';
 import type { AppState } from '../app-state';
 import type { AuthContextValue } from '../auth/AuthProvider';
 
-// An adult who answered the age gate (the app keeps the answer once loaded, so every test here starts past it; the
-// gate itself is rendered in components/AgeGate.render.test.tsx).
+// An adult who answered the age gate, read afresh by each test (the gate itself is rendered in
+// components/AgeGate.render.test.tsx; the online guard in front of this screen below).
 beforeEach(async () => {
   await AsyncStorage.clear();
   await AsyncStorage.setItem('mjm.age', JSON.stringify({ birthYear: 1990, at: 0, synced: true }));
+  resetAgeGateForTests();
 });
 afterEach(() => {
   jest.restoreAllMocks();
@@ -59,5 +62,61 @@ describe('the Online screen', () => {
     expect(await screen.findByTestId('online-error')).toHaveTextContent(/No open table with that code/);
     expect(setSession).not.toHaveBeenCalled();
     expect(go).not.toHaveBeenCalledWith({ name: 'lobby' });
+  });
+});
+
+/** A table that answered the join: seated, or with the table's refusal of the seat. */
+function joined(state: Partial<ClientState>): sessions.Session {
+  return { mode: 'online', roomCode: 'AB12', client: { state: { seat: null, lastError: null, lastErrorCode: null, ...state } }, onChange: () => () => undefined, close: jest.fn() } as unknown as sessions.Session;
+}
+
+async function join(code: string) {
+  await fireEvent.changeText(await screen.findByPlaceholderText('ABC123'), code);
+  await fireEvent.press(screen.getByRole('button', { name: 'Join table' }));
+}
+
+describe('a table joined from Online', () => {
+  it('opens the lobby once the table has seated the player', async () => {
+    const table = joined({ seat: 1 });
+    jest.spyOn(sessions, 'createOnlineSession').mockResolvedValue(table);
+    const { go, setSession } = await renderOnline();
+    await join('ab12');
+    expect(setSession.mock.calls[0]?.[0]).toBe(table);
+    expect(go).toHaveBeenCalledWith({ name: 'lobby' });
+  });
+
+  it('opens no lobby at a table that refused the seat (full, or already playing), and says why', async () => {
+    jest.spyOn(sessions, 'createOnlineSession').mockResolvedValue(joined({ lastError: 'Table is full.', lastErrorCode: 'full' }));
+    const { go, setSession } = await renderOnline();
+    await join('ab12');
+    expect(await screen.findByTestId('online-error')).toHaveTextContent(/Table is full\./);
+    expect(setSession).not.toHaveBeenCalled();
+    expect(go).not.toHaveBeenCalledWith({ name: 'lobby' });
+  });
+});
+
+describe('the online guard in front of Online', () => {
+  it('asks the age first when it was never answered, and nothing reaches the server', async () => {
+    await AsyncStorage.removeItem('mjm.age');
+    resetAgeGateForTests();
+    const { ensure } = await renderOnline();
+    expect(await screen.findByTestId('age-gate')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Create table' })).toBeNull();
+    expect(ensure).not.toHaveBeenCalled();
+  });
+
+  it('turns away a player the age gate blocked', async () => {
+    await AsyncStorage.setItem('mjm.age', JSON.stringify({ birthYear: new Date().getFullYear() - 12, at: 0, synced: true }));
+    resetAgeGateForTests();
+    const { ensure } = await renderOnline();
+    expect(await screen.findByTestId('age-blocked')).toBeOnTheScreen();
+    expect(ensure).not.toHaveBeenCalled();
+  });
+
+  it('asks a signed-out account to sign in rather than make a guest', async () => {
+    const { ensure } = await renderOnline({}, { status: 'signed_out' });
+    expect(await screen.findByTestId('sign-in-prompt')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Create table' })).toBeNull();
+    expect(ensure).not.toHaveBeenCalled();
   });
 });
