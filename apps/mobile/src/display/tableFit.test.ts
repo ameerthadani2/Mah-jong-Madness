@@ -308,16 +308,7 @@ describe('a side seat in landscape', () => {
     expect(fitSideColumn({ ...small, column: 0, plate: 0, melds: [3, 3, 3, 3], flowers: 2, discards: 16 })).toMatchObject({ meld: 20, pool: 20, scroll: false, showHand: true });
   });
 
-  it('is what the felt draws its side seats with, keeping a scrolling column at its newest discards', async () => {
-    const { readFileSync } = await import('fs');
-    const { join } = await import('path');
-    const felt = readFileSync(join(__dirname, '../components/table/Felt.tsx'), 'utf8');
-    expect(felt).toContain('const col = fitSideColumn({');
-    expect(felt).toContain('{col.showHand && hidden}');
-    expect(felt).toContain('<DiscardPool tiles={p.discards} size={col.pool} perRow={col.perRow}');
-    expect(felt).toContain('keepRows={col.keep} testID={`pond-seat-${r}`}');
-    expect(felt).toContain('onContentSizeChange={() => sideScroll.current[r]?.scrollToEnd({ animated: false })}');
-  });
+  // The felt drawing its side seats with it, and keeping a scrolling column at its newest discards: src/screens/TableSideSeats.render.test.tsx.
 });
 
 describe('what Settings says about the tile size', () => {
