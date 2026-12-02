@@ -94,15 +94,10 @@ describe('a claim the table made when the prompt ran out of time', () => {
     expect(autoClaimed({ hand: 1, count: 2 }, { hand: 1, count: 2 }, false)).toBe(false);
   });
 
-  it('is told to the player like a discard made for them, naming the call in their language', async () => {
-    const { readFileSync } = await import('fs');
-    const { join } = await import('path');
-    const { en, zhTW } = await import('../../i18n/locales');
-    const src = readFileSync(join(__dirname, '../../screens/TableScreen.tsx'), 'utf8');
-    expect(src).toContain('if (autoClaimed(meldCount.current, next, sentClaim.current)) {');
+  it('is told to the player like a discard made for them, naming the call, in both languages', () => {
+    expect(en.autoClaim).toContain('%{call}');
+    expect(zh.autoClaim).toContain('%{call}');
+    // The notice at the table when the sets grow without a claim sent: src/screens/TableAutoClaim.render.test.tsx.
     // A claim the player made is not mistaken for one the table made: src/screens/TablePlay.render.test.tsx ("a claim taken ...").
-    expect(src).toContain("t('table.autoClaim', {");
-    expect(en.table.autoClaim).toContain('%{call}');
-    expect(zhTW.table.autoClaim).toContain('%{call}');
   });
 });
