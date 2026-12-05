@@ -341,7 +341,7 @@ export function pgClubs(q: Queryable, tx: Tx): ClubsRepo {
       return res.rows.map((r) => ({ clubCode: r.club_code, role: r.role, status: r.status }));
     },
     // Merge and deletion use the same code as the memory repository and the club registry
-    // (clubs.ts), applied to the clubs that name the account and written back in one transaction,
+    // (clubaccounts.ts), applied to the clubs that name the account and written back in one transaction,
     // so the three can never disagree about who ends up owning a club.
     async moveMemberships(fromUserId, to) {
       if (!isUuid(fromUserId) || !isUuid(to.userId)) return [];

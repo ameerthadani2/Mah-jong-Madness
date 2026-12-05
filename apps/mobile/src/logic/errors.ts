@@ -46,7 +46,7 @@ const KNOWN: ReadonlyArray<{ test: RegExp; key: string; params?: (m: RegExpMatch
   { test: /^you can only act for your own seat/i, key: 'errors.wrongSeat' },
   { test: /^connection to the table was lost/i, key: 'errors.tableLost' },
   { test: /^this seat was opened on another device/i, key: 'errors.seatTaken' },
-  // Clubs API (apps/signal/src/clubs.ts).
+  // Clubs API (apps/signal/src/clubs.ts and the club*.ts files beside it).
   { test: /^club not found/i, key: 'errors.clubNotFound' },
   { test: /^you do not have permission to do that in this club/i, key: 'errors.clubForbidden' },
   { test: /^you can belong to at most (\d+) clubs/i, key: 'errors.clubsPerUser', params: (m) => ({ max: m[1] }) },

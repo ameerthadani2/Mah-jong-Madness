@@ -412,7 +412,7 @@ export interface ClubsRepo {
   /**
    * Account merge: moves `fromUserId`'s memberships and pending requests to `to`. Where both have
    * a row the stronger one stays (member beats pending; on a tie `to`'s row is kept); clubs
-   * owned by `fromUserId` transfer to `to` (all of them: see `moveMembershipsIn` in clubs.ts,
+   * owned by `fromUserId` transfer to `to` (all of them: see `moveMembershipsIn` in clubaccounts.ts,
    * which every implementation runs). Standings on file and an owner lapse on file follow the
    * account. Returns the codes of every club changed, so a cache such as ClubRegistry can reload them.
    */
@@ -422,7 +422,7 @@ export interface ClubsRepo {
    * requests. A club the user owned passes to its senior admin, else its earliest member, who
    * owns fewer than 3 clubs and has not deleted their own account (the deleted row stays as a
    * plain member); when everyone left owns 3 the senior one takes it, and a club with nobody live
-   * left in it is deleted (`anonymiseUserIn` in clubs.ts, which every implementation runs).
+   * left in it is deleted (`anonymiseUserIn` in clubaccounts.ts, which every implementation runs).
    * Returns the clubs changed (the dissolved ones included).
    */
   anonymiseUser(userId: string): Promise<string[]>;
@@ -632,7 +632,7 @@ export interface JoinHourRecord {
   updatedAt: number;
 }
 
-/** The club join allowances, daily per address and device and hourly per address and club (src/clubs.ts), kept across restarts on Postgres. */
+/** The club join allowances, daily per address and device and hourly per address and club (src/clubmembers.ts), kept across restarts on Postgres. */
 export interface JoinAllowancesRepo {
   /** The salt the keys are hashed with: one per database (memory: one per process). */
   salt(): Promise<string>;
