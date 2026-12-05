@@ -1,6 +1,6 @@
 /**
  * Bot seats as a player reads them. The table host names its bots "阿明 (Bot)" in every language
- * (packages/net/src/host.ts; older clients show the name as it comes). Here the host's English label is taken
+ * (packages/net/src/hostcore.ts; older clients show the name as it comes). Here the host's English label is taken
  * off and the app's own word put on in the reader's language (`common.botName`: "阿明 (Bot)", "阿明（電腦）"),
  * once, for every place a seat's name is shown: the plates, the status line, the result and match-over
  * sheets and the lobby.

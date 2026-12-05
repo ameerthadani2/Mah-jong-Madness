@@ -606,7 +606,7 @@ class OnlineSession implements Session {
   }
 }
 
-/** The table host's answers to a join it will not seat (packages/net/src/host.ts). */
+/** The table host's answers to a join it will not seat (packages/net/src/hostseats.ts). */
 /** How often an online session asks its table client whether the link has gone silent. */
 const LINK_CHECK_MS = 1_000;
 

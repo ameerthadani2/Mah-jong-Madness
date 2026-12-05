@@ -38,7 +38,7 @@ const KNOWN: ReadonlyArray<{ test: RegExp; key: string; params?: (m: RegExpMatch
   { test: /^the game server did not answer in time/i, key: 'errors.noAnswer' },
   { test: /^unauthori[sz]ed/i, key: 'errors.unauthorised' },
   { test: /^banned: /i, key: 'errors.banned' },
-  // Table host (packages/net/src/host.ts) and table client.
+  // Table host (packages/net/src/hostseats.ts) and table client.
   { test: /^table is full/i, key: 'errors.tableFull' },
   { test: /^match already in progress/i, key: 'errors.matchInProgress' },
   { test: /^join the table first/i, key: 'errors.notSeated' },
