@@ -178,10 +178,12 @@ describe('purchase detection and affordability', () => {
     expect(showsPurchase(before, before, 'diamonds.600')).toBe(false);
     expect(showsPurchase(before, mirrorMe(before, me({ cosmetics: ['jade'] }), S), 'theme.jade')).toBe(true);
     const gold = mirrorMe(before, me({ entitlements: [{ entitlement: 'coach.gold', expiresAt: '2026-12-05T12:00:00.000Z' }] }), S);
-    expect(showsPurchase(before, gold, 'coach.gold.month')).toBe(true);
+    expect(showsPurchase(before, gold, 'coach.gold.month', S)).toBe(true);
     const renewed = mirrorMe(gold, me({ entitlements: [{ entitlement: 'coach.gold', expiresAt: '2027-11-05T12:00:00.000Z' }] }), S);
-    expect(showsPurchase(gold, renewed, 'coach.gold.year')).toBe(true);
-    expect(showsPurchase(gold, gold, 'coach.gold.year')).toBe(false);
+    expect(showsPurchase(gold, renewed, 'coach.gold.year', S)).toBe(true);
+    expect(showsPurchase(gold, gold, 'coach.gold.year', S)).toBe(false);
+    // Judged at the server's time of the mirror, not whatever day the test runs on: the plan above ends on 5 December.
+    expect(showsPurchase(before, gold, 'coach.gold.month', Date.parse('2026-12-06T00:00:00.000Z'))).toBe(false);
     expect(showsPurchase(before, before, 'no.such.product')).toBe(false);
   });
 

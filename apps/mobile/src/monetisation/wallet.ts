@@ -297,13 +297,16 @@ export function consume(wallet: Wallet, meter: 'reviews' | 'rush', now: Date = n
   return { ...wallet, meters: { ...m, [meter]: m[meter] + 1 } };
 }
 
-/** True once `/api/me` shows the purchase: more diamonds (a debt that shrank counts), the cosmetic, or the tier. */
-export function showsPurchase(before: Wallet, after: Wallet, productId: string): boolean {
+/**
+ * True once `/api/me` shows the purchase: more diamonds (a debt that shrank counts), the cosmetic, or the tier. A tier
+ * is judged at `now`, the trusted time of the fresh mirror by default.
+ */
+export function showsPurchase(before: Wallet, after: Wallet, productId: string, now: number = trustedNow(after)): boolean {
   const p = productById(productId);
   if (!p) return false;
   if (p.kind === 'diamonds') return totalDiamonds(after) > totalDiamonds(before);
   if (p.kind === 'cosmetic') return ownsProduct(after, p.id);
-  if (!p.tier || !hasTier(after, p.tier)) return false;
+  if (!p.tier || !hasTier(after, p.tier, now)) return false;
   // A renewal or an upgrade also counts: the tier is new, or its expiry moved.
-  return !hasTier(before, p.tier) || coachRenewal(after) !== coachRenewal(before);
+  return !hasTier(before, p.tier, now) || coachRenewal(after, now) !== coachRenewal(before, now);
 }
