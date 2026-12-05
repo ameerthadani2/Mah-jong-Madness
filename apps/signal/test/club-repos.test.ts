@@ -82,6 +82,28 @@ function contract(name: string, repos: () => Repos) {
       expect(sanitizeRules((await r.clubs.get(c.code))!.rules).liguTai).toBe(0);
     });
 
+    it('keeps house rules that score 一條龍 and 三色同順 through a save and a load; a club saved without them reads as off', async () => {
+      const r = repos();
+      const [owner, member, banned] = [await user(), await user(), await user()];
+      const c = clubOf(code(), owner, member, banned);
+      c.rules = sanitizeRules({ ...DEFAULT_RULES, straightTai: 3, tripleChowTai: 2 });
+      // A value past the limit is clamped before it is stored, as an owner's edit is.
+      c.tables[1].rules = sanitizeRules({ ...DEFAULT_RULES, straightTai: 16, tripleChowTai: 99 });
+      await r.clubs.save(c);
+      const back = (await r.clubs.get(c.code))!;
+      expect([back.rules.straightTai, back.rules.tripleChowTai]).toEqual([3, 2]);
+      expect(sanitizeRules(back.rules)).toEqual(c.rules);
+      expect([back.tables[1].rules.straightTai, back.tables[1].rules.tripleChowTai]).toEqual([16, 16]);
+      expect(back.tables[0].rules).toEqual(DEFAULT_RULES);
+      // Rules stored by a build that had neither option load with both off.
+      const { straightTai: _s, tripleChowTai: _t, ...older } = DEFAULT_RULES;
+      void _s;
+      void _t;
+      await r.clubs.save({ ...back, rules: older as typeof DEFAULT_RULES });
+      const reloaded = sanitizeRules((await r.clubs.get(c.code))!.rules);
+      expect([reloaded.straightTai, reloaded.tripleChowTai]).toEqual([0, 0]);
+    });
+
     it('moves a ban with a merged account and lets it beat a membership there; anonymises it on deletion', async () => {
       const r = repos();
       const [owner, member, banned] = [await user(), await user(), await user()];

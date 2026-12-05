@@ -15,6 +15,9 @@ import {
   isWindKind,
   KIND_DRAGON,
   KIND_FLOWER,
+  KIND_M1,
+  KIND_P1,
+  KIND_S1,
   KIND_WIND,
   kindOf,
   rankOfKind,
@@ -301,6 +304,9 @@ function scoreDecomposition(ctx: WinContext, d: Decomposition, setsNeeded: numbe
   else if (concealedPongs === 4) items.push(T('four_concealed', '四暗刻', 'Four Concealed Pongs', 5));
   else if (concealedPongs === 3) items.push(T('three_concealed', '三暗刻', 'Three Concealed Pongs', 2));
 
+  // ---- Optional chow patterns (一條龍, 三色同順): concealed chows only, 0 台 means not scored ----
+  items.push(...chowPatternItems(rules, d));
+
   // ---- Value pongs ----
   items.push(...valuePongItems(ctx, pongLike.map((s) => s.kind), dragonPongs, windPongs));
 
@@ -358,6 +364,37 @@ function scoreDecomposition(ctx: WinContext, d: Decomposition, setsNeeded: numbe
     decomposition: d,
     concealedSetTypes: d.sets.map((s) => s.type),
   };
+}
+
+/** The first kind of each suit: 萬, 筒, 條. */
+const SUIT_STARTS = [KIND_M1, KIND_P1, KIND_S1] as const;
+
+/**
+ * 一條龍 (123, 456 and 789 of one suit) and 三色同順 (the same chow in 萬, 筒 and 條), the optional chow patterns
+ * (`RuleSet.straightTai`, `RuleSet.tripleChowTai`; 0 means the table does not score one). Only the
+ * decomposition's own chows count: they are the concealed ones, the chow the winning tile completes included
+ * (self-drawn or on a discard), so a chow exposed by 吃 never makes either pattern. Five sets hold each pattern
+ * at most once, and can hold both (123 456 789 of one suit with 123 of the other two). Both add to every other
+ * item, a limit deal's included, and fall under `maxTai` like any item.
+ */
+function chowPatternItems(rules: RuleSet, d: Decomposition): TaiItem[] {
+  // Most tables score neither: they do no extra work.
+  if (rules.straightTai <= 0 && rules.tripleChowTai <= 0) return [];
+  const items: TaiItem[] = [];
+  const chows = new Set(d.sets.filter((s) => s.type === 'chow').map((s) => s.kind));
+  if (rules.straightTai > 0 && SUIT_STARTS.some((first) => chows.has(first) && chows.has(first + 3) && chows.has(first + 6))) {
+    items.push(T('pure_straight', '一條龍', 'Pure Straight', rules.straightTai));
+  }
+  // A chow starts at rank 1 to 7: the same offset from each suit's first kind is the same chow in each suit.
+  if (rules.tripleChowTai > 0) {
+    for (let rank = 0; rank < 7; rank++) {
+      if (SUIT_STARTS.every((first) => chows.has(first + rank))) {
+        items.push(T('triple_chow', '三色同順', 'Mixed Triple Chow', rules.tripleChowTai));
+        break;
+      }
+    }
+  }
+  return items;
 }
 
 /**

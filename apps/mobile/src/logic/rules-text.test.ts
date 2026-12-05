@@ -99,7 +99,7 @@ describe('the rule editor model', () => {
     const keys = RULE_GROUPS.flatMap((g) => g.fields.map((f) => f.key));
     expect([...keys].sort()).toEqual((Object.keys(DEFAULT_RULES) as string[]).sort());
     expect(new Set(keys).size).toBe(keys.length);
-    expect(keys).toHaveLength(20);
+    expect(keys).toHaveLength(22);
     for (const g of RULE_GROUPS) {
       expect(en(`clubs.ruleEditor.groups.${g.id}`)).toBeTruthy();
       expect(zh(`clubs.ruleEditor.groups.${g.id}`)).toBeTruthy();
@@ -163,6 +163,43 @@ describe('嚦咕嚦咕 in the rule editor and summaries', () => {
     // Should a caller list it at 0, it reads as off, never 0台.
     expect(ruleExtraLabel({ kind: 'liguTai', value: 0 }, en)).toBe('嚦咕嚦咕 off');
     expect(ruleExtraLabel({ kind: 'liguTai', value: 0 }, zh)).toBe('不計嚦咕嚦咕');
+  });
+});
+
+describe('一條龍 and 三色同順 in the rule editor and summaries', () => {
+  it('are number fields in a group of their own, labelled in both languages, within the engine limits', () => {
+    const patterns = RULE_GROUPS.find((g) => g.id === 'patterns')!;
+    expect(patterns.fields).toEqual([
+      { key: 'straightTai', kind: 'number', step: 1 },
+      { key: 'tripleChowTai', kind: 'number', step: 1 },
+    ]);
+    expect(en('clubs.ruleEditor.groups.patterns')).toBe('一條龍 · 三色同順');
+    expect(zh('clubs.ruleEditor.groups.patterns')).toBe('一條龍、三色同順');
+    expect(en('clubs.ruleEditor.fields.straightTai')).toContain('一條龍');
+    expect(zh('clubs.ruleEditor.fields.straightTai')).toContain('一條龍');
+    expect(en('clubs.ruleEditor.fields.tripleChowTai')).toContain('三色同順');
+    expect(zh('clubs.ruleEditor.fields.tripleChowTai')).toContain('三色同順');
+    expect(setRule(DEFAULT_RULES, 'straightTai', 99).straightTai).toBe(RULE_LIMITS.straightTai[1]);
+    expect(setRule(DEFAULT_RULES, 'tripleChowTai', -1).tripleChowTai).toBe(RULE_LIMITS.tripleChowTai[0]);
+  });
+
+  it('are off in the defaults and every preset, and absent from their summaries', () => {
+    for (const p of RULE_PRESETS) {
+      const r = rulesFromPreset(p.id);
+      expect([r.straightTai, r.tripleChowTai], p.id).toEqual([0, 0]);
+      for (const s of [rulesSummary(r, en, 'en'), rulesSummary(r, zh, 'zh-TW')]) expect(s).not.toMatch(/一條龍|三色同順/);
+    }
+  });
+
+  it('read as a number of 台 in both languages when a table scores them, and as off at 0', () => {
+    const on = { ...DEFAULT_RULES, straightTai: 3, tripleChowTai: 2 };
+    expect(rulesSummary(on, en, 'en')).toBe(describeRules(on));
+    expect(rulesSummary(on, en, 'en')).toContain('一條龍 3 台 · 三色同順 2 台');
+    expect(rulesSummary(on, zh, 'zh-TW')).toContain('一條龍 3 台 · 三色同順 2 台');
+    expect(ruleExtraLabel({ kind: 'straightTai', value: 0 }, en)).toBe('一條龍 off');
+    expect(ruleExtraLabel({ kind: 'straightTai', value: 0 }, zh)).toBe('不計一條龍');
+    expect(ruleExtraLabel({ kind: 'tripleChowTai', value: 0 }, en)).toBe('三色同順 off');
+    expect(ruleExtraLabel({ kind: 'tripleChowTai', value: 0 }, zh)).toBe('不計三色同順');
   });
 });
 

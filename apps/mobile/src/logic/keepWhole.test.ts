@@ -20,6 +20,8 @@ describe('keepWhole', () => {
     expect(keepWhole('會失去門清（1 台，門清自摸則是 3 台）。')).toBe(`會失去${joined('門清')}（1${NB}台，${joined('門清自摸')}則是 3${NB}台）。`);
     expect(keepWhole('底100 / 台20 · 四圈 · 一般（每手 15 秒 + 備用 30 秒）')).toContain(`每手 15${NB}秒 + 備用 30${NB}秒`);
     expect(keepWhole('阿花 (Bot) discarded 9 Dot')).toBe(`阿花 (Bot) discarded 9${NB}Dot`);
+    // The optional patterns, on the result sheet and in a table's rules line.
+    expect(keepWhole('一條龍 3 台 · 三色同順 2 台')).toBe(`${joined('一條龍')} 3${NB}台 · ${joined('三色同順')} 2${NB}台`);
   });
 
   // Unit 21's check of the web export: 四 / 圈 on Home (320 wide, Extra-large), 一將四 / 圈 on a lesson card, 放 / 槍 on the

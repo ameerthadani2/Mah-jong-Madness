@@ -48,6 +48,16 @@ export interface RuleSet {
    * default) switches it off: a winning hand must then be five sets and a pair.
    */
   liguTai: number;
+  /**
+   * 台 for 一條龍 (a pure straight: 123, 456 and 789 of one suit as three concealed chows), a pattern some
+   * tables score. 0 (the default) means it is not scored.
+   */
+  straightTai: number;
+  /**
+   * 台 for 三色同順 (the same chow in all three suits, as three concealed chows), a pattern a few tables
+   * score. 0 (the default) means it is not scored.
+   */
+  tripleChowTai: number;
 }
 
 /** Inclusive numeric ranges a rule set must stay within; anything outside falls back to the base value. */
@@ -66,6 +76,8 @@ export const RULE_LIMITS: Record<Exclude<keyof RuleSet, 'speed' | 'drawKeepsDeal
   earthlyTai: [0, 64],
   humanlyTai: [0, 64],
   liguTai: [0, 64],
+  straightTai: [0, 16],
+  tripleChowTai: [0, 16],
 };
 
 const BOOLEAN_RULES = ['drawKeepsDealer', 'allowChi', 'multipleWinners', 'passRule', 'noFlowerTai'] as const;
@@ -124,6 +136,8 @@ export const DEFAULT_RULES: RuleSet = {
   earthlyTai: 16,
   humanlyTai: 16,
   liguTai: 0,
+  straightTai: 0,
+  tripleChowTai: 0,
 };
 
 /** True when the table plays 嚦咕嚦咕 (seven pairs and a triplet): `liguTai` above 0. */
@@ -202,6 +216,8 @@ export type RuleExtra =
   | { kind: 'earthlyTai'; value: number }
   | { kind: 'humanlyTai'; value: number }
   | { kind: 'liguTai'; value: number }
+  | { kind: 'straightTai'; value: number }
+  | { kind: 'tripleChowTai'; value: number }
   | { kind: 'startingPoints'; value: number };
 
 export function ruleExtras(r: RuleSet): RuleExtra[] {
@@ -220,6 +236,8 @@ export function ruleExtras(r: RuleSet): RuleExtra[] {
   if (r.earthlyTai !== d.earthlyTai) out.push({ kind: 'earthlyTai', value: r.earthlyTai });
   if (r.humanlyTai !== d.humanlyTai) out.push({ kind: 'humanlyTai', value: r.humanlyTai });
   if (r.liguTai !== d.liguTai) out.push({ kind: 'liguTai', value: r.liguTai });
+  if (r.straightTai !== d.straightTai) out.push({ kind: 'straightTai', value: r.straightTai });
+  if (r.tripleChowTai !== d.tripleChowTai) out.push({ kind: 'tripleChowTai', value: r.tripleChowTai });
   if (r.startingPoints !== d.startingPoints) out.push({ kind: 'startingPoints', value: r.startingPoints });
   return out;
 }
@@ -255,6 +273,11 @@ export function ruleExtraText(e: RuleExtra): string {
     // 0 is the default (the hand is not played), so it is listed only if a caller passes it.
     case 'liguTai':
       return e.value > 0 ? `嚦咕嚦咕 ${e.value} 台` : '嚦咕嚦咕 off';
+    // The same for the two optional chow patterns: 0, the default, means the pattern is not scored.
+    case 'straightTai':
+      return e.value > 0 ? `一條龍 ${e.value} 台` : '一條龍 off';
+    case 'tripleChowTai':
+      return e.value > 0 ? `三色同順 ${e.value} 台` : '三色同順 off';
     case 'startingPoints':
       return `start ${e.value}`;
   }

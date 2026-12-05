@@ -168,6 +168,7 @@
       "claims": "Claims and wins",
       "flowers": "Flowers",
       "special": "天胡 · 地胡 · 人胡 · 嚦咕嚦咕",
+      "patterns": "一條龍 · 三色同順",
       "speed": "Speed"
     },
     "fields": {
@@ -188,6 +189,8 @@
       "earthlyTai": "地胡 (first draw) 台",
       "humanlyTai": "人胡 (dealer's first discard) 台",
       "liguTai": "嚦咕嚦咕 (seven pairs and a triplet) 台, 0 = not played",
+      "straightTai": "一條龍 (123 456 789 of one suit, no chi) 台, 0 = not scored",
+      "tripleChowTai": "三色同順 (the same chow in all three suits, no chi) 台, 0 = not scored",
       "speed": "Speed",
       "turnSeconds": "Seconds per turn",
       "timeBankSeconds": "Time bank (seconds)"

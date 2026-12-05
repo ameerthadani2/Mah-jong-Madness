@@ -168,6 +168,7 @@
       "claims": "吃碰與胡牌",
       "flowers": "花牌",
       "special": "天胡、地胡、人胡、嚦咕嚦咕",
+      "patterns": "一條龍、三色同順",
       "speed": "速度"
     },
     "fields": {
@@ -188,6 +189,8 @@
       "earthlyTai": "地胡台數",
       "humanlyTai": "人胡台數",
       "liguTai": "嚦咕嚦咕台數（七對加一刻，0 為不計）",
+      "straightTai": "一條龍台數（同花色一至九三組順子，不可吃，0 為不計）",
+      "tripleChowTai": "三色同順台數（萬筒條同一順子，不可吃，0 為不計）",
       "speed": "速度",
       "turnSeconds": "每手秒數",
       "timeBankSeconds": "備用時間（秒）"

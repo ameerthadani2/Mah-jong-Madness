@@ -5,6 +5,9 @@
  * - 40,000 ordinary wins (self-drawn or on a discard), built to reach every item in the 台 table.
  * - 16,000 win situations: 槓上開花, 花上自摸, 搶槓, 海底撈月 / 河底撈魚, 天胡 / 地胡 / 人胡, 八仙過海 and 七搶一,
  *   alone and with ordinary items, under random rule values (封頂, 莊家 and 連莊 台, 底 and 台值).
+ * - 20,000 wins at tables that score the optional 一條龍 and 三色同順, most built around them or a near miss, 500 of
+ *   them also played through the game. The first two runs leave both options at 0 and draw the same wins as before
+ *   the options existed.
  *
  * For each win the engine's items, its shown 台 and its payments (who pays, how many 台, how many points) must
  * equal the oracle's. The settlement is the engine's own: `scoreWin`, then `computePayments` on the hand's 台
@@ -36,12 +39,66 @@ function rng(seed: number) {
 }
 type Rng = ReturnType<typeof rng>;
 
-type Profile = 'mixed' | 'chows' | 'pongs' | 'half' | 'full' | 'honours' | 'winds' | 'dragons' | 'begging' | 'ligu';
+type Profile = 'mixed' | 'chows' | 'pongs' | 'half' | 'full' | 'honours' | 'winds' | 'dragons' | 'begging' | 'ligu' | ChowProfile;
+
+/**
+ * Hands built around 一條龍 and 三色同順 (used only by the test that turns them on): the pattern itself, both at once,
+ * near misses (one chow shifted, or moved to another suit), and the pattern stacked as three pongs (111 222 333 is also
+ * 123 three times), so that it appears in one decomposition and not the other.
+ */
+type ChowProfile = 'straight' | 'triple' | 'both' | 'nearStraight' | 'nearTriple' | 'stacked';
+const CHOW_PROFILES: readonly ChowProfile[] = ['straight', 'triple', 'both', 'nearStraight', 'nearTriple', 'stacked'];
 
 interface Shape {
   concealed: number[];
   win: number;
   melds: OMeld[];
+  /** A chow of the pattern a chow profile was built around was exposed as a 吃. */
+  exposedPattern?: boolean;
+}
+
+type BuiltSet = { type: 'chow' | 'pong'; kind: number; pattern?: boolean };
+
+/** The sets a chow profile starts from, before the rest of the hand is filled at random. */
+function patternSets(r: Rng, profile: ChowProfile): BuiltSet[] {
+  const suit = r.int(3) * 9;
+  const others = [0, 9, 18].filter((x) => x !== suit);
+  const chow = (kind: number): BuiltSet => ({ type: 'chow', kind, pattern: true });
+  const straight = [suit, suit + 3, suit + 6].map(chow);
+  const rank = r.int(7);
+  const triple = [rank, 9 + rank, 18 + rank].map(chow);
+  switch (profile) {
+    case 'straight':
+      return straight;
+    case 'triple':
+      return triple;
+    case 'both': {
+      const j = r.pick([0, 3, 6]);
+      return [...straight, chow(others[0] + j), chow(others[1] + j)];
+    }
+    case 'nearStraight': {
+      // One chow one step along its suit, or the same chow in another suit.
+      const i = r.int(3);
+      const k = straight[i].kind;
+      straight[i] = chow(r.chance(0.5) ? (k % 9 === 0 ? k + 1 : k % 9 === 6 ? k - 1 : k + r.pick([-1, 1])) : r.pick(others) + (k % 9));
+      return straight;
+    }
+    case 'nearTriple': {
+      const i = r.int(3);
+      const k = triple[i].kind;
+      triple[i] = chow(k % 9 === 0 ? k + 1 : k % 9 === 6 ? k - 1 : k + r.pick([-1, 1]));
+      return triple;
+    }
+    case 'stacked': {
+      // Three pongs of consecutive kinds (each also a chow three times) with the rest of a straight or of a 三色.
+      const pong = (kind: number): BuiltSet => ({ type: 'pong', kind });
+      if (r.chance(0.5)) {
+        const at = r.pick([0, 3, 6]);
+        return [pong(suit + at), pong(suit + at + 1), pong(suit + at + 2), ...[0, 3, 6].filter((x) => x !== at).map((x) => chow(suit + x))];
+      }
+      return [pong(suit + rank), pong(suit + rank + 1), pong(suit + rank + 2), chow(others[0] + rank), chow(others[1] + rank)];
+    }
+  }
 }
 
 /**
@@ -78,7 +135,15 @@ function buildShape(r: Rng, profile: Profile, meldCount: number, needKong: boole
     return { concealed: tiles.filter((_, i) => i !== at), win: tiles[at], melds: [] };
   }
   const chowShare = profile === 'chows' ? 0.95 : profile === 'pongs' || profile === 'honours' ? 0 : 0.5;
-  const sets: Array<{ type: 'chow' | 'pong'; kind: number }> = [];
+  const sets: BuiltSet[] = [];
+  if ((CHOW_PROFILES as readonly Profile[]).includes(profile)) {
+    for (const s of patternSets(r, profile as ChowProfile)) {
+      const n = s.type === 'pong' ? [s.kind, s.kind, s.kind] : [s.kind, s.kind + 1, s.kind + 2];
+      if (n.some((k) => count[k] + n.filter((x) => x === k).length > 4)) return null;
+      for (const k of n) count[k]++;
+      sets.push(s);
+    }
+  }
   if (profile === 'winds' || profile === 'dragons') {
     const kinds = profile === 'winds' ? [27, 28, 29, 30] : [31, 32, 33];
     const forced = profile === 'winds' ? 3 + r.int(2) : 2 + r.int(2);
@@ -117,10 +182,12 @@ function buildShape(r: Rng, profile: Profile, meldCount: number, needKong: boole
     [sets[i], sets[j]] = [sets[j], sets[i]];
   }
   const melds: OMeld[] = [];
+  let exposedPattern = false;
   for (let i = 0; i < meldCount; i++) {
     const s = sets[i];
     if (s.type === 'chow') {
       melds.push({ type: 'chow', kind: s.kind, concealed: false });
+      if (s.pattern) exposedPattern = true;
       continue;
     }
     const kong = (needKong && i === 0) || r.chance(0.35);
@@ -130,12 +197,13 @@ function buildShape(r: Rng, profile: Profile, meldCount: number, needKong: boole
   if (needKong && melds[0]?.type !== 'kong') return null;
   const hand = [...sets.slice(meldCount).flatMap((s) => (s.type === 'chow' ? [s.kind, s.kind + 1, s.kind + 2] : [s.kind, s.kind, s.kind])), pair, pair];
   const at = r.int(hand.length);
-  return { concealed: hand.filter((_, i) => i !== at), win: hand[at], melds };
+  return { concealed: hand.filter((_, i) => i !== at), win: hand[at], melds, ...(exposedPattern ? { exposedPattern } : {}) };
 }
 
-function randomRules(r: Rng, ligu: boolean): RuleSet {
+/** Random rule values; with `variants`, 一條龍 and 三色同順 are scored too, each at 1 to 16 台 or (now and then) not at all. */
+function randomRules(r: Rng, ligu: boolean, variants = false): RuleSet {
   const limit = () => (r.chance(0.8) ? undefined : r.chance(0.5) ? 0 : 1 + r.int(64));
-  return withRules({
+  const base = withRules({
     basePoints: r.pick([100, 100, 0, 50, 300, r.int(5001)]),
     taiPoints: r.pick([20, 20, 0, 10, 50, r.int(2001)]),
     maxTai: r.chance(0.5) ? 0 : r.pick([4, 8, 10, 16, 1 + r.int(64)]),
@@ -147,6 +215,9 @@ function randomRules(r: Rng, ligu: boolean): RuleSet {
     humanlyTai: limit(),
     liguTai: ligu ? 1 + r.int(40) : 0,
   });
+  if (!variants) return base;
+  const value = () => (r.chance(0.85) ? 1 + r.int(16) : 0);
+  return withRules({ ...base, straightTai: value(), tripleChowTai: value() });
 }
 
 function randomFlowers(r: Rng): number[] {
@@ -163,6 +234,9 @@ interface Case {
   oracle: OWin;
   engine: WinContext;
   situation: Situation;
+  /** See `Shape.exposedPattern`. */
+  exposedPattern: boolean;
+  profile: Profile;
 }
 
 function toEngineMelds(melds: readonly OMeld[], seat: number): Meld[] {
@@ -183,13 +257,18 @@ function toEngineMelds(melds: readonly OMeld[], seat: number): Meld[] {
 const PROFILES: Profile[] = ['mixed', 'mixed', 'mixed', 'chows', 'chows', 'pongs', 'pongs', 'half', 'full', 'honours', 'winds', 'dragons', 'begging'];
 const MELDS = [0, 0, 0, 0, 1, 1, 2, 3, 4, 5];
 
-/** One generated win; `situation` 'none' is an ordinary self-draw or discard win. */
-function generate(r: Rng, situation: Situation): Case | null {
+/**
+ * One generated win; `situation` 'none' is an ordinary self-draw or discard win. With `variants` the table may score
+ * 一條龍 and 三色同順 and most hands are built around them (`CHOW_PROFILES`); without, the same seed gives the same wins
+ * as before the two options existed.
+ */
+function generate(r: Rng, situation: Situation, variants = false): Case | null {
   const limitDeal = situation === 'tianhu' || situation === 'dihu' || situation === 'renhu';
   const ligu = r.chance(0.3);
-  const rules = randomRules(r, ligu);
-  let profile = r.pick(PROFILES);
+  const rules = randomRules(r, ligu, variants);
+  let profile: Profile = r.pick(PROFILES);
   if (ligu && r.chance(0.35)) profile = 'ligu';
+  else if (variants && r.chance(0.6)) profile = r.pick(CHOW_PROFILES);
   const meldCount = profile === 'begging' ? 5 : profile === 'ligu' || limitDeal ? 0 : situation === 'afterKong' ? 1 + r.int(5) : r.pick(MELDS);
   const shape = buildShape(r, profile, meldCount, situation === 'afterKong');
   if (!shape) return null;
@@ -257,7 +336,7 @@ function generate(r: Rng, situation: Situation): Case | null {
     humanlyHand: oracle.renhu,
     flowerWin,
   };
-  return { oracle, engine, situation };
+  return { oracle, engine, situation, exposedPattern: shape.exposedPattern === true, profile };
 }
 
 const line = (items: ReadonlyArray<[string, number]>) =>
@@ -272,6 +351,12 @@ const engineLine = (s: ScoreResult) => line(s.items.map((i): [string, number] =>
 interface Tally {
   cases: number;
   items: Map<string, number>;
+  /** Wins scored with both 一條龍 and 三色同順. */
+  bothPatterns: number;
+  /** Wins whose pattern lost a chow to a 吃 (`Shape.exposedPattern`). */
+  exposedPatterns: number;
+  /** Per chow profile: the wins built, and those scored with 一條龍 or 三色同順. */
+  chowProfiles: Map<string, { cases: number; scored: number }>;
   situations: Map<string, number>;
   capped: number;
   cappedDealerStreak: number;
@@ -299,6 +384,14 @@ function check(c: Case, t: Tally): void {
   t.cases++;
   t.situations.set(c.situation, (t.situations.get(c.situation) ?? 0) + 1);
   for (const i of score.items) t.items.set(i.key, (t.items.get(i.key) ?? 0) + 1);
+  if (score.items.some((i) => i.key === 'pure_straight') && score.items.some((i) => i.key === 'triple_chow')) t.bothPatterns++;
+  if (c.exposedPattern) t.exposedPatterns++;
+  if ((CHOW_PROFILES as readonly Profile[]).includes(c.profile)) {
+    const p = t.chowProfiles.get(c.profile) ?? { cases: 0, scored: 0 };
+    p.cases++;
+    if (score.items.some((i) => i.key === 'pure_straight' || i.key === 'triple_chow')) p.scored++;
+    t.chowProfiles.set(c.profile, p);
+  }
   if (o.rules.maxTai > 0 && expected.handTai > o.rules.maxTai) {
     t.capped++;
     if (expected.dealerItems.some(([k, v]) => k === 'dealer_streak' && v > 0)) t.cappedDealerStreak++;
@@ -306,16 +399,16 @@ function check(c: Case, t: Tally): void {
   if (problems.length > 0 && t.failures.length < 10) {
     const { rules, ...rest } = o;
     t.failures.push(
-      `${c.situation} hand ${kindsToString(o.concealed)} + ${o.win} melds ${JSON.stringify(o.melds)} ${JSON.stringify({ ...rest, concealed: undefined, melds: undefined })} rules ${JSON.stringify({ maxTai: rules.maxTai, dealerTai: rules.dealerTai, dealerStreakTai: rules.dealerStreakTai, liguTai: rules.liguTai, noFlowerTai: rules.noFlowerTai, limits: [rules.heavenlyTai, rules.earthlyTai, rules.humanlyTai] })}: ${problems.join('; ')}`,
+      `${c.situation} hand ${kindsToString(o.concealed)} + ${o.win} melds ${JSON.stringify(o.melds)} ${JSON.stringify({ ...rest, concealed: undefined, melds: undefined })} rules ${JSON.stringify({ maxTai: rules.maxTai, dealerTai: rules.dealerTai, dealerStreakTai: rules.dealerStreakTai, liguTai: rules.liguTai, straightTai: rules.straightTai, tripleChowTai: rules.tripleChowTai, noFlowerTai: rules.noFlowerTai, limits: [rules.heavenlyTai, rules.earthlyTai, rules.humanlyTai] })}: ${problems.join('; ')}`,
     );
   }
 }
 
-function run(seed: number, n: number, situations: readonly Situation[]): Tally {
+function run(seed: number, n: number, situations: readonly Situation[], variants = false): Tally {
   const r = rng(seed);
-  const t: Tally = { cases: 0, items: new Map(), situations: new Map(), capped: 0, cappedDealerStreak: 0, failures: [] };
+  const t: Tally = { cases: 0, items: new Map(), bothPatterns: 0, exposedPatterns: 0, chowProfiles: new Map(), situations: new Map(), capped: 0, cappedDealerStreak: 0, failures: [] };
   for (let i = 0; t.cases < n; ) {
-    const c = generate(r, situations[i % situations.length]);
+    const c = generate(r, situations[i % situations.length], variants);
     if (!c) continue;
     check(c, t);
     i++;
@@ -403,40 +496,84 @@ describe('scoring oracle (independent re-implementation of docs/RULES.md)', () =
   );
 
   it(
+    'agrees on 20,000 wins at tables that score 一條龍 and 三色同順, each pattern thousands of times and its near misses too',
+    () => {
+      const situations: Situation[] = ['none', 'none', 'none', 'none', 'none', 'tianhu', 'afterKong', 'lastDiscard'];
+      const started = Date.now();
+      const t = run(20261205, 20_000, situations, true);
+      const ms = Date.now() - started;
+      expect(t.failures).toEqual([]);
+      expect(t.cases).toBe(20_000);
+      const n = (key: string) => t.items.get(key) ?? 0;
+      // Each pattern well over a thousand times, and both in one hand several hundred times.
+      expect(n('pure_straight')).toBeGreaterThan(1_500);
+      expect(n('triple_chow')).toBeGreaterThan(1_500);
+      expect(t.bothPatterns).toBeGreaterThan(400);
+      // Near misses: a pattern that lost a chow to a 吃, and one chow shifted or moved to another suit.
+      expect(t.exposedPatterns).toBeGreaterThan(3_000);
+      const profile = (p: ChowProfile) => t.chowProfiles.get(p) ?? { cases: 0, scored: 0 };
+      expect(profile('nearStraight').cases).toBeGreaterThan(1_000);
+      expect(profile('nearTriple').cases).toBeGreaterThan(1_000);
+      // The pattern stacked as three pongs: the best reading is the chows some of the time and the pongs some of the time.
+      expect(profile('stacked').scored).toBeGreaterThan(300);
+      expect(profile('stacked').cases - profile('stacked').scored).toBeGreaterThan(300);
+      // With the limit deals, a replacement-tile win, the last discard and the cap among them.
+      expect(n('tianhu')).toBeGreaterThan(1_000);
+      expect(t.capped).toBeGreaterThan(1_000);
+      expect(ms).toBeLessThan(timeBound(15_000));
+      // And 500 of them played through the game.
+      const played = playedThrough(1205, 500, true);
+      expect(played.failures).toEqual([]);
+      expect(played.patterns).toBeGreaterThan(50);
+    },
+    timeBound(30_000),
+  );
+
+  it(
     'agrees with 2,000 wins played through the game, payments and score changes included',
     () => {
-      const r = rng(4242);
-      let played = 0;
-      const failures: string[] = [];
-      while (played < 2_000) {
-        const c = generate(r, 'none');
-        if (!c) continue;
-        const o = c.oracle;
-        // The self-drawn winner is seat 0; a discard win is on seat 0's discard.
-        if (o.selfDrawn) o.seat = c.engine.seat = 0;
-        else if (o.seat === 0) continue;
-        else o.fromSeat = c.engine.fromSeat = 0;
-        const s = playThrough(c);
-        const want = oracleScore(o);
-        const win = s.result?.type === 'win' ? s.result.wins : [];
-        const payments = oraclePayments(o, want.handTai);
-        const delta = [0, 0, 0, 0];
-        for (const p of payments) {
-          delta[p.from] -= p.points;
-          delta[p.to] += p.points;
-        }
-        const got = win.length === 1 ? engineLine(win[0].score) : 'no win';
-        const ok =
-          win.length === 1 &&
-          want.readings.some((rd) => line([...rd.items, ...want.dealerItems]) === got) &&
-          JSON.stringify(win[0].payments) === JSON.stringify(payments) &&
-          s.result?.type === 'win' &&
-          s.result.scoreDelta.every((d, i) => d === delta[i]);
-        if (!ok && failures.length < 5) failures.push(`${kindsToString(o.concealed)} + ${o.win} melds ${JSON.stringify(o.melds)} seat ${o.seat} dealer ${o.dealer}: engine ${got} ${JSON.stringify(win[0]?.payments)}`);
-        played++;
-      }
-      expect(failures).toEqual([]);
+      expect(playedThrough(4242, 2_000)).toEqual({ failures: [], patterns: 0 });
     },
     timeBound(30_000),
   );
 });
+
+/**
+ * Ordinary wins played through the game (`playThrough`): the win, its payments and the score changes it books must be
+ * the oracle's. Returns the first few differences and how many wins scored 一條龍 or 三色同順.
+ */
+function playedThrough(seed: number, n: number, variants = false): { failures: string[]; patterns: number } {
+  const r = rng(seed);
+  let played = 0;
+  let patterns = 0;
+  const failures: string[] = [];
+  while (played < n) {
+    const c = generate(r, 'none', variants);
+    if (!c) continue;
+    const o = c.oracle;
+    // The self-drawn winner is seat 0; a discard win is on seat 0's discard.
+    if (o.selfDrawn) o.seat = c.engine.seat = 0;
+    else if (o.seat === 0) continue;
+    else o.fromSeat = c.engine.fromSeat = 0;
+    const s = playThrough(c);
+    const want = oracleScore(o);
+    const win = s.result?.type === 'win' ? s.result.wins : [];
+    const payments = oraclePayments(o, want.handTai);
+    const delta = [0, 0, 0, 0];
+    for (const p of payments) {
+      delta[p.from] -= p.points;
+      delta[p.to] += p.points;
+    }
+    const got = win.length === 1 ? engineLine(win[0].score) : 'no win';
+    const ok =
+      win.length === 1 &&
+      want.readings.some((rd) => line([...rd.items, ...want.dealerItems]) === got) &&
+      JSON.stringify(win[0].payments) === JSON.stringify(payments) &&
+      s.result?.type === 'win' &&
+      s.result.scoreDelta.every((d, i) => d === delta[i]);
+    if (!ok && failures.length < 5) failures.push(`${kindsToString(o.concealed)} + ${o.win} melds ${JSON.stringify(o.melds)} seat ${o.seat} dealer ${o.dealer}: engine ${got} ${JSON.stringify(win[0]?.payments)}`);
+    if (win[0]?.score.items.some((i) => i.key === 'pure_straight' || i.key === 'triple_chow')) patterns++;
+    played++;
+  }
+  return { failures, patterns };
+}

@@ -130,8 +130,8 @@ describe('a saved table whose rules were emptied or damaged', () => {
     const between = validActiveSession({ ...good, host: { ...host, phase: 'lobby', game: null, rules: { basePoints: 'x' } } }, NOW) as unknown as { rulesReset?: boolean; host: { rules: unknown } };
     expect(between.host.rules).toEqual(DEFAULT_RULES);
     expect(between.rulesReset).toBe(true);
-    // A rule a newer build added and an older one did not save is not damage.
-    const { liguTai: _added, ...older } = DEFAULT_RULES as unknown as Record<string, unknown>;
+    // Rules a newer build added and an older one did not save are not damage: 嚦咕嚦咕, then 一條龍 and 三色同順.
+    const { liguTai: _ligu, straightTai: _straight, tripleChowTai: _triple, ...older } = DEFAULT_RULES as unknown as Record<string, unknown>;
     expect(validActiveSession({ ...good, host: { ...host, rules: older, game: { ...(host.game as object), rules: older } } }, NOW)).not.toHaveProperty('rulesReset');
   });
 });

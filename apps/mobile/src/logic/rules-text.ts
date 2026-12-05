@@ -59,6 +59,11 @@ export function ruleExtraLabel(e: RuleExtra, t: Translate): string {
     // 嚦咕嚦咕 is off by default, so it is listed only when a table plays it.
     case 'liguTai':
       return e.value > 0 ? ruleExtraText(e) : t('clubs.rulesText.limitOff', { name: '嚦咕嚦咕' });
+    // So are the two optional chow patterns.
+    case 'straightTai':
+      return e.value > 0 ? ruleExtraText(e) : t('clubs.rulesText.limitOff', { name: '一條龍' });
+    case 'tripleChowTai':
+      return e.value > 0 ? ruleExtraText(e) : t('clubs.rulesText.limitOff', { name: '三色同順' });
     default:
       return ruleExtraText(e);
   }
@@ -126,7 +131,7 @@ export type RuleField = { key: NumericRule; kind: 'number'; step: number } | { k
 
 export interface RuleGroup {
   /** Its heading is `clubs.ruleEditor.groups.<id>`; each field's label `clubs.ruleEditor.fields.<key>`. */
-  id: 'stakes' | 'length' | 'dealer' | 'wall' | 'claims' | 'flowers' | 'special' | 'speed';
+  id: 'stakes' | 'length' | 'dealer' | 'wall' | 'claims' | 'flowers' | 'special' | 'patterns' | 'speed';
   fields: RuleField[];
 }
 
@@ -142,6 +147,7 @@ export const RULE_GROUPS: readonly RuleGroup[] = [
   { id: 'claims', fields: [toggle('passRule'), toggle('multipleWinners'), toggle('allowChi')] },
   { id: 'flowers', fields: [toggle('noFlowerTai')] },
   { id: 'special', fields: [num('heavenlyTai'), num('earthlyTai'), num('humanlyTai'), num('liguTai')] },
+  { id: 'patterns', fields: [num('straightTai'), num('tripleChowTai')] },
   { id: 'speed', fields: [{ key: 'speed', kind: 'speed' }, num('turnSeconds'), num('timeBankSeconds', 5)] },
 ];
 

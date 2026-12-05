@@ -70,7 +70,7 @@ function playMatch(rules: Record<string, unknown>): Snap[] {
 const copy = (s: Snap): Snap => JSON.parse(JSON.stringify(s)) as Snap;
 
 describe('snapshotProblem', () => {
-  const snaps = [...playMatch({ handsPerMatch: 2 }), ...playMatch({ handsPerMatch: 2, liguTai: 8, speed: 'fast', turnSeconds: 10, timeBankSeconds: 20, allowChi: false })];
+  const snaps = [...playMatch({ handsPerMatch: 2 }), ...playMatch({ handsPerMatch: 2, liguTai: 8, straightTai: 3, tripleChowTai: 2, speed: 'fast', turnSeconds: 10, timeBankSeconds: 20, allowChi: false })];
   const playing = snaps.filter((s) => s.phase === 'playing' && Array.isArray(s.game?.actionLog) && s.game.actionLog.length >= 3);
   const between = snaps.filter((s) => (s.phase === 'commit' || s.phase === 'reveal') && s.game !== null);
 
@@ -88,6 +88,27 @@ describe('snapshotProblem', () => {
     delete (old.rules as unknown as Record<string, unknown>).liguTai;
     delete (old.game!.rules as unknown as Record<string, unknown>).liguTai;
     expect(snapshotProblem(old)).toBeNull();
+    // Written before 一條龍 and 三色同順 were options: they read as not scored.
+    const older = copy(playing[0]);
+    for (const rules of [older.rules, older.game!.rules] as unknown as Array<Record<string, unknown>>) {
+      delete rules.straightTai;
+      delete rules.tripleChowTai;
+    }
+    expect(snapshotProblem(older)).toBeNull();
+  });
+
+  it('keeps the optional patterns a table scores, and refuses a hand dealt with either switched', () => {
+    const scored = playing.filter((s) => s.rules.straightTai === 3 && s.rules.tripleChowTai === 2);
+    expect(scored.length).toBeGreaterThan(0);
+    expect(scored.map(snapshotProblem).filter((p) => p !== null)).toEqual([]);
+    for (const key of ['straightTai', 'tripleChowTai'] as const) {
+      const s = copy(scored[scored.length - 1]);
+      (s.game!.rules as unknown as Record<string, unknown>)[key] = 0;
+      expect(snapshotProblem(s), key).toMatch(/other rules/);
+      const out = copy(scored[0]);
+      (out.rules as unknown as Record<string, unknown>)[key] = 17;
+      expect(snapshotProblem(out), key).toMatch(new RegExp(key));
+    }
   });
 
   it('refuses garbage in the game, the rules, the seats or the match position, saying what is wrong', () => {

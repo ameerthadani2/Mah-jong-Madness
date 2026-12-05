@@ -59,6 +59,8 @@
 | 2×n | `dealer_streak` | 連n拉n | Dealer streak |
 | 1 | `no_flowers` | 無花 | Optional, off by default |
 | `liguTai` | `ligu` | 嚦咕嚦咕 | Optional, off by default: seven pairs and a triplet, fully concealed (see below) |
+| `straightTai` | `pure_straight` | 一條龍 | Optional, off by default: 123, 456 and 789 of one suit as three chows in hand, none taken by 吃 (see below) |
+| `tripleChowTai` | `triple_chow` | 三色同順 | Optional, off by default: the same chow in 萬, 筒 and 條, three chows in hand, none taken by 吃 (see below) |
 
 ## How the scorer is checked
 
@@ -66,11 +68,12 @@
 
 * 40,000 ordinary wins (self-drawn or on a discard) built to reach every item of the 台 table above at least 200 times, 嚦咕嚦咕 and 無花 included;
 * 16,000 win situations, 1,600 each of 槓上開花, 花上自摸, 搶槓, 海底撈月, 河底撈魚, 天胡, 地胡, 人胡, 八仙過海 and 七搶一, mixed with ordinary items (a replacement-tile win can also be the last tile, and a limit deal can follow a flower replacement);
-* random rule values on every win: 底 and 台值, 封頂 (half the wins), 莊家 and 連莊 台 (0 to 8), the limit-deal values (0 included), 無花 and 嚦咕嚦咕; any seat may be dealer, with a streak of 0 to 6.
+* random rule values on every win: 底 and 台值, 封頂 (half the wins), 莊家 and 連莊 台 (0 to 8), the limit-deal values (0 included), 無花 and 嚦咕嚦咕; any seat may be dealer, with a streak of 0 to 6;
+* 20,000 wins at tables that score 一條龍 and 三色同順 (each at 1 to 16 台, or now and then 0), most of them built around one pattern, both, a near miss (one chow shifted, or moved to another suit) or the pattern stacked as three pongs (111 222 333 is also 123 three times). Each pattern is scored more than 1,500 times and both together more than 400 times; more than 3,000 of the wins have a chow of the pattern exposed by 吃, and the stacked hands score the chows several hundred times and the pongs several hundred times. 500 of these wins are also played through the game. The other runs leave both options at 0 and draw the same wins as before the options existed.
 
 For each win the engine's items, its shown 台 and its payments (who pays, how many 台, how many points) must equal the oracle's; about 12,000 of the wins go over the cap, several hundred of them with 連莊 台 on top. A further 2,000 ordinary wins are played through the game (`finishWin`), and the payments and score changes it records must match too. Those cases hand the situation to the scorer; `test/win_detection.test.ts` checks how the game detects it. Each situation is played through the game from a constructed wall or deal, with no flag set by hand: 搶槓; 槓上開花 on the replacement of a 暗槓, a 明槓 and a 加槓, and when a flower is drawn as the replacement; 花上自摸; 海底撈月 and 河底撈魚, and that nobody may call the 河底 discard though they could call it earlier; 天胡, 地胡 and 人胡, and a 碰 or a 暗槓 that voids them; 八仙過海 and 七搶一, at the deal and mid-hand. The win the game records must equal the oracle's for the situation the test set up. Where this document left a reading open (大四喜 and the wind pongs, 花槓 and 正花, a 暗槓 as an 暗刻, what a flower win scores, who pays for 搶槓) the table now states it.
 
-Not implemented (by design, uncommon in 16-tile): 七對子, 十三么, 一條龍, 三色同順 — see the roadmap for optional variants. 嚦咕嚦咕 (the seven-pairs-and-a-triplet hand some tables play) is an optional table rule, off by default; with it off, a hand must be five sets and a pair.
+Not implemented: 七對子 and 十三么. Neither has a 16-tile form that Taiwanese tables play (see "七對子 and 十三么" below). Three hands and patterns some tables play are optional table rules, off by default: 嚦咕嚦咕 (seven pairs and a triplet, the 16-tile pairs hand), 一條龍 and 三色同順. With 嚦咕嚦咕 off, a hand must be five sets and a pair.
 
 ## 嚦咕嚦咕 (optional)
 
@@ -83,9 +86,29 @@ A table that sets `liguTai` above 0 plays 嚦咕嚦咕 as well as five sets and 
 - **Waits.** With the rule on, the tiles that would complete 嚦咕嚦咕 count as waits wherever the engine lists a hand's winning tiles: eight pairs wait on all eight kinds, six pairs with a triplet and a single wait on the single. The coach and the table then say "ready" for such a hand, and the extra waits count when deciding 獨聽 for a five-set win. With the rule off nothing about waits changes.
 - **Bots and the coach.** With the rule on, every bot tier and the coach play for 嚦咕嚦咕 as well as five sets and a pair while the hand has no melds. They measure both distances to ready (`liguShanten` and `liguPath` in `hand.ts`) and follow 嚦咕嚦咕 when it is more than one step nearer (Beginner: more than three, since its loose play almost never finishes one): five sets and a pair can also be built from other players' discards, so at equal or nearly equal distance it is the faster hand. While they follow it they keep its tiles (a tile that pairs a single or makes the triplet counts as useful), and they call a 吃, 碰 or kong only when that leaves the hand strictly closer to ready. Beginner keeps its random mistakes and still sometimes grabs a claim that does not set it back. The coach's "tiles from ready" line and its discard reason name 嚦咕嚦咕 when that is the hand it counts towards. The bots take every legal win, as always. Measured figures are in `docs/ARCHITECTURE.md`. With the rule off nothing about the bots or the coach changes.
 
+## 一條龍 and 三色同順 (optional)
+
+Neither pattern is on the common Taiwanese 16-tile 台 charts. Tables that score them do so as a house rule, and the charts that list them disagree. So each is a table option, off by default and in every preset: `straightTai` and `tripleChowTai` give its 台, and 0 means the pattern is not scored.
+
+- **What the charts say.** 一條龍 is listed at 2 台 on some house charts and at 3 台 on others. The 台數計算 page of 明星3缺1, a widely played Taiwanese online game, gives 3 台 and says the nine tiles must not come from a 吃, 碰 or 槓. Chinese Wikipedia's article on 一條龍 says Hong Kong and Taiwanese mahjong have no such pattern. 三色同順 is rarer still: it is a Japanese pattern (三色同順, 2 han), mahjong wikis list it as absent from Taiwanese mahjong, and the few Taiwanese house charts that list it give 2 台. No chart we found gives a different value for a fully concealed hand.
+- **The hands.** 一條龍: 123, 456 and 789 of one suit, as three chows (`pure_straight`). 三色同順: the same chow in 萬, 筒 and 條, for example 345 of each (`triple_chow`).
+- **Chows in hand only.** The engine follows the one explicit Taiwanese condition (明星3缺1's, above) for both patterns: each of the three chows must be in the hand, not exposed by 吃. The chow the winning tile completes counts, self-drawn or on a discard: a win is not a 吃. The hand's other sets may be exposed. The value is the same whether or not the whole hand is concealed; 門清 already pays for that. Japanese rules count an exposed chow at one han less; that reading is not offered.
+- **Values.** The range is 0 to 16 台. Suggested: 一條龍 2 or 3, 三色同順 2. 16 is the most any fixed pattern scores (字一色, 大四喜), and no chart puts a chow pattern near it.
+- **Scoring.** Each adds its 台 to every other item: the flushes, 平胡, 門清 and 自摸, the 暗刻 counts, 獨聽, a limit deal (天胡 / 地胡 / 人胡), flowers and the dealer 台. Five sets hold each pattern at most once. A hand can hold both (123 456 789 of one suit with 123 of the other two) and then scores both. `maxTai` caps them like any item.
+- **Several readings.** The scorer tries every way to split the hand into sets and keeps the best total before the cap, as for any hand. Won on a discarded 4, 111 222 333 456 789 of one suit is either three concealed pongs (三暗刻, 2 台) or 123 three times with 一條龍. It scores as the chows when 一條龍 is worth more than 2 台, and as the pongs when it is worth less; at 2 台 the total is the same either way. 123 456 777 999 88 of one suit has no reading with 789, so no 一條龍.
+- **Not these.** A straight across suits (123 萬, 456 筒, 789 條) is not 一條龍. 234 萬, 234 筒 and 345 條 is not 三色同順, and neither is the same chow twice in two suits.
+- **Bots and the coach.** They do not aim for either pattern; a hand that happens to hold one scores it. With both options on, every tier makes exactly the moves it makes with them off, and only the scores change (measured in `docs/ARCHITECTURE.md`).
+
+## 七對子 and 十三么
+
+Neither is played, and neither is an option.
+
+- **七對子 (seven pairs)** is fourteen tiles. A 16-tile winning hand has seventeen, so seven pairs cannot be a winning hand here, and eight pairs leave a seventeenth tile over. The 16-tile pairs hand is 嚦咕嚦咕, seven pairs and a triplet, which a table can play (above).
+- **十三么 (thirteen orphans)** is a 13-tile hand: one each of the thirteen terminals and honours, and one of them again. The common Taiwanese charts do not list it, and Taiwanese guides say the 16-tile game has no such hand. The 16-tile form that is described (the thirteen, one of them again, and one more set) belongs to 港式台灣牌, a Hong Kong game played with 16 tiles, where its value is given anywhere from 80 番 to 100 台, on scales unlike the Taiwanese 台. No Taiwanese table rule gives it a value, so the engine does not invent one.
+
 ## Rule options
 
-Every table plays one `RuleSet` (`packages/engine/src/rules.ts`). The defaults below are `DEFAULT_RULES`; the ranges are `RULE_LIMITS`. Rules that arrive from outside (a club's saved rules, a create-table request) pass through `sanitizeRules`: unknown keys are dropped, numbers are truncated and clamped to the range, and anything else keeps the default. The house-rule editor in the app (Settings, and a club's rules) offers the options players argue about (底 and 台, the cap, the dead wall, the match length, speed and the on/off rules); the 台 of each pattern in the table above is fixed in `scoring.ts`.
+Every table plays one `RuleSet` (`packages/engine/src/rules.ts`). The defaults below are `DEFAULT_RULES`; the ranges are `RULE_LIMITS`. Rules that arrive from outside (a club's saved rules, a create-table request) pass through `sanitizeRules`: unknown keys are dropped, numbers are truncated and clamped to the range, and anything else keeps the default. The house-rule editor in the app (Settings, and a club's rules) offers the options players argue about (底 and 台, the cap, the dead wall, the match length, speed, the on/off rules, the limit-deal values and the optional hands and patterns); the 台 of every other pattern in the table above is fixed in `scoring.ts`.
 
 | Key | Default | Range | Meaning |
 | --- | --- | --- | --- |
@@ -109,3 +132,5 @@ Every table plays one `RuleSet` (`packages/engine/src/rules.ts`). The defaults b
 | `earthlyTai` | 16 | 0 to 64 | 台 for 地胡; 0 switches it off |
 | `humanlyTai` | 16 | 0 to 64 | 台 for 人胡; 0 switches it off |
 | `liguTai` | 0 | 0 to 64 | 台 for 嚦咕嚦咕 (seven pairs and a triplet); 0, the default, means the hand is not played. Every preset keeps it off |
+| `straightTai` | 0 | 0 to 16 | 台 for 一條龍 (123, 456 and 789 of one suit, chows in hand); 0, the default, means it is not scored. Every preset keeps it off |
+| `tripleChowTai` | 0 | 0 to 16 | 台 for 三色同順 (the same chow in all three suits, chows in hand); 0, the default, means it is not scored. Every preset keeps it off |

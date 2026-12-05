@@ -25,6 +25,13 @@
  *       standard error, 嚦咕嚦咕 wins per 1,000 hands with and without the blind seat, and illegal moves.
  *       Default seed prefix `ligu`, default `liguTai` 4; `--tiers club,pro` plays only those tiers.
  *
+ *   tsx scripts/simulate.ts --variants <n> [--seed <prefix>] [--straight <straightTai>] [--triple <tripleChowTai>]
+ *       一條龍 and 三色同順 at a table that scores them: for each tier, <n> hands (test seat `hand % 4`, three Club
+ *       bots), played with both options on and again on the same seeds with both off. Prints the hands whose moves
+ *       differ (the bots do not aim for either pattern, so none should), the hands whose scores differ, the wins
+ *       scored with each pattern, 台 per win both ways, and illegal moves. Default seed prefix `variants`, default
+ *       `straightTai` 3 and `tripleChowTai` 2; `--tiers club,pro` plays only those tiers.
+ *
  *   tsx scripts/simulate.ts --gate
  *       The CI strength gate, on GATE_HANDS fixed seeds (prefix `gate`) with the per-hand reference
  *       stored in test/fixtures/bot-gate.json. Each seed is played three times with three Club bots
@@ -273,6 +280,47 @@ function runLigu(n: number, prefix: string, liguTai: number, tiers: readonly Bot
   console.log(`illegal moves ${illegal}; ${((Date.now() - started) / 1000).toFixed(0)} s`);
 }
 
+/**
+ * 一條龍 and 三色同順 on, against the same seeds with both off (see the usage note at the top). Wins with a pattern
+ * are counted over every seat of the table.
+ */
+function runVariants(n: number, prefix: string, straightTai: number, tripleChowTai: number, tiers: readonly BotSkill[]): void {
+  const on = withRules({ straightTai, tripleChowTai });
+  const off = withRules({});
+  const started = Date.now();
+  const has = (s: GameState, key: string): number => s.result!.wins.filter((w) => w.score.items.some((i) => i.key === key)).length;
+  console.log(`variants: ${n} hands per tier, seed prefix ${prefix}, straightTai ${straightTai}, tripleChowTai ${tripleChowTai}`);
+  for (const skill of tiers) {
+    let movesDiffer = 0;
+    let scoresDiffer = 0;
+    let wins = 0;
+    let straights = 0;
+    let triples = 0;
+    let taiOn = 0;
+    let taiOff = 0;
+    for (let h = 0; h < n; h++) {
+      const testSeat = h % 4;
+      const skills = [0, 1, 2, 3].map((x): BotSkill => (x === testSeat ? skill : 'club'));
+      const a = playHand(newGame(`${prefix}-${h}`, on), skills);
+      const b = playHand(newGame(`${prefix}-${h}`, off), skills);
+      if (JSON.stringify(a.actionLog) !== JSON.stringify(b.actionLog)) movesDiffer++;
+      if (a.result!.scoreDelta.some((d, i) => d !== b.result!.scoreDelta[i])) scoresDiffer++;
+      wins += a.result!.wins.length;
+      straights += has(a, 'pure_straight');
+      triples += has(a, 'triple_chow');
+      taiOn += a.result!.wins.reduce((x, w) => x + w.score.tai, 0);
+      taiOff += b.result!.wins.reduce((x, w) => x + w.score.tai, 0);
+    }
+    const perWin = (t: number): string => (t / Math.max(1, wins)).toFixed(2);
+    console.log(
+      `${skill.padEnd(8)} hands whose moves differ ${movesDiffer} of ${n}; scores differ ${scoresDiffer}; wins ${wins}, 一條龍 ${straights}, 三色同順 ${triples}; 台 per win ${perWin(taiOn)} on, ${perWin(taiOff)} off`,
+    );
+  }
+  const illegal = [...timing.values()].reduce((x, t) => x + t.illegal, 0);
+  const decisions = [...timing.values()].reduce((x, t) => x + t.decisions, 0);
+  console.log(`illegal moves ${illegal} in ${decisions} decisions; ${((Date.now() - started) / 1000).toFixed(0)} s`);
+}
+
 const SKILLS: readonly BotSkill[] = ['beginner', 'club', 'pro'];
 function skillArg(v: string | undefined): BotSkill {
   if (!SKILLS.includes(v as BotSkill)) throw new Error(`Unknown skill "${String(v)}" (beginner | club | pro)`);
@@ -408,6 +456,13 @@ else if (flag('--ligu')) {
   const tai = countArg(option('--tai'), 4);
   const tiers = (option('--tiers') ?? SKILLS.join(',')).split(',').map(skillArg);
   runLigu(countArg(args[0], 1000), prefix, tai, tiers);
+}
+else if (flag('--variants')) {
+  const prefix = option('--seed') ?? 'variants';
+  const straight = countArg(option('--straight'), 3);
+  const triple = countArg(option('--triple'), 2);
+  const tiers = (option('--tiers') ?? SKILLS.join(',')).split(',').map(skillArg);
+  runVariants(countArg(args[0], 400), prefix, straight, triple, tiers);
 }
 else if (flag('--ladder')) {
   const matches = flag('--matches');

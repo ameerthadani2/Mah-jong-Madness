@@ -31,6 +31,10 @@ export interface ORules {
   earthlyTai: number;
   humanlyTai: number;
   liguTai: number;
+  /** 一條龍 (optional, 0 = not scored). */
+  straightTai: number;
+  /** 三色同順 (optional, 0 = not scored). */
+  tripleChowTai: number;
 }
 
 export interface OWin {
@@ -254,6 +258,7 @@ function fiveSetReading(w: OWin, split: Split, slot: number, liveWaits: number):
   const hidden = pongs.filter((s) => s.hidden).length;
   if (hidden >= 3) items.push(hidden === 5 ? ['five_concealed', 8] : hidden === 4 ? ['four_concealed', 5] : ['three_concealed', 2]);
   for (const s of pongs) items.push(...valueItems(w, s.kind, dragonPongs === 3, windPongs === 4));
+  items.push(...chowPatterns(w, split));
   const exposed = w.melds.some((m) => !m.concealed);
   if (!limit) {
     if (!exposed && w.selfDrawn) items.push(['concealed_self_draw', 3]);
@@ -273,6 +278,21 @@ function fiveSetReading(w: OWin, split: Split, slot: number, liveWaits: number):
   items.push(...flowerItems(w));
   items.push(...situationItems(w, limit !== null));
   return items;
+}
+
+/**
+ * 一條龍 (123, 456 and 789 of one suit) and 三色同順 (one chow in 萬, 筒 and 條), each scored only when the table gives
+ * it a value. Only chows in the hand count (the reading's own sets, the winning tile's included); a 吃 never does.
+ */
+function chowPatterns(w: OWin, split: Split): Array<[string, number]> {
+  const out: Array<[string, number]> = [];
+  // Each chow in hand as "suit:rank of its lowest tile".
+  const held = new Set(split.sets.filter((s) => s.type === 'chow').map((s) => `${suitOf(s.kind)}:${rankOf(s.kind)}`));
+  const straight = [0, 1, 2].some((suit) => [1, 4, 7].every((rank) => held.has(`${suit}:${rank}`)));
+  if (straight && w.rules.straightTai > 0) out.push(['pure_straight', w.rules.straightTai]);
+  const sameInAll = [1, 2, 3, 4, 5, 6, 7].some((rank) => [0, 1, 2].every((suit) => held.has(`${suit}:${rank}`)));
+  if (sameInAll && w.rules.tripleChowTai > 0) out.push(['triple_chow', w.rules.tripleChowTai]);
+  return out;
 }
 
 function liguReading(w: OWin, c: readonly number[]): Array<[string, number]> {
