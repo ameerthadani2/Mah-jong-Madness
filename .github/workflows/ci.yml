@@ -16,12 +16,47 @@ concurrency:
   cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
 
 jobs:
-  test:
+  # The suites run as parallel jobs: the coverage runs, the slowest part, as three (engine, net, and the server with the
+  # app), and everything else in one. On 5 December 2026 they ran one after another in a single job of 20 minutes, 15 of
+  # them coverage (engine 5.4, net 5.3, server 2.6, the app's .tsx 1.2, its .ts 0.4).
+  checks:
     # A pull request from a branch of this repository is already tested by its push; only a pull
     # request from a fork runs here, so the suite does not run twice for one commit.
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run i18n:check
+      # The repository's own tests in tests/ (the rest of what `npm test` runs): the workflows' steps, the release
+      # configuration, the app's catalogue against the server's, the server's tests staying inside apps/signal, and the
+      # lockfile against the advisories acted on.
+      - run: npm run test:repo
+      # The app's render tests: components and screens rendered under jest (apps/mobile/jest.config.js).
+      - run: npm run test:render
+      - run: npm run sim -- 40
+      # Bot strength gate: 2,000 fixed-seed hands compared hand by hand with a recorded reference. Fails on a drop of more
+      # than 1 point a hand for Pro against Club or for Pro against Pro without its deal-in and 台 terms (docs/ARCHITECTURE.md).
+      - run: npm run sim -- --gate
+
+  coverage:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      # Each part's result is worth having even when another part fails.
+      fail-fast: false
+      matrix:
+        # The parts of `npm run coverage` (scripts/coverage.mjs --list), each in exactly one job; tests/release-pipeline.test.ts
+        # checks that every part is here.
+        parts: [engine, net, signal mobile render]
     # The signal server's Postgres repository and migration tests run against this database
     # (each run creates and drops its own schema); without DATABASE_URL_TEST they are skipped.
     services:
@@ -38,6 +73,7 @@ jobs:
           --health-retries 12
     env:
       DATABASE_URL_TEST: postgres://postgres:postgres@localhost:5432/postgres
+      PARTS: ${{ matrix.parts }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -45,22 +81,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm run i18n:check
-      # Every workspace's tests with coverage. Fails when a test fails or a workspace falls below a floor in its
-      # vitest.config.ts (coverage.thresholds; docs/ARCHITECTURE.md, How the app is tested).
-      - run: npm run coverage
-      # The repository's own tests in tests/ (the rest of what `npm test` runs): the workflows' steps, the release
-      # configuration, the app's catalogue against the server's, the server's tests staying inside apps/signal, and the
-      # lockfile against the advisories acted on.
-      - run: npm run test:repo
-      # The app's render tests: components and screens rendered under jest (apps/mobile/jest.config.js).
-      - run: npm run test:render
-      - run: npm run sim -- 40
-      # Bot strength gate: 2,000 fixed-seed hands compared hand by hand with a recorded reference. Fails on a drop of more
-      # than 1 point a hand for Pro against Club or for Pro against Pro without its deal-in and 台 terms (docs/ARCHITECTURE.md).
-      - run: npm run sim -- --gate
+      # The workspaces' tests with coverage. Fails when a test fails or a workspace falls below a floor in its
+      # vitest.config.ts (coverage.thresholds; docs/ARCHITECTURE.md, How the app is tested), or the app's .tsx below
+      # the floors in apps/mobile/jest.config.js.
+      - run: npm run coverage -- $PARTS
 
   docker:
     # The image fly.toml deploys: build it from the repository root, boot it as production boots it

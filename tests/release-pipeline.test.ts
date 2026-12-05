@@ -5,6 +5,7 @@
  * - the steps of the build workflows that decide whether a run may start, run as shell scripts
  *   with stand-in values.
  */
+import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -488,7 +489,14 @@ describe('workflow hygiene', () => {
   it("runs every workspace's tests and the repository's own tests in CI, as the root `npm test` does", () => {
     const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
     const scripts = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts;
-    expect(ci).toMatch(/^ {6}- run: npm run coverage$/m);
+    // The coverage runs are split over the jobs of a matrix: every part of `npm run coverage` in exactly one of them.
+    const coverage = (load(ci) as { jobs: Record<string, { steps?: Step[]; strategy?: { matrix?: { parts?: string[] } }; env?: Record<string, string> }> }).jobs.coverage;
+    expect(coverage?.steps?.map((s) => s.run).filter(Boolean)).toContain('npm run coverage -- $PARTS');
+    expect(coverage?.env?.PARTS).toBe('${{ matrix.parts }}');
+    const parts = spawnSync(process.execPath, [join(ROOT, 'scripts/coverage.mjs'), '--list'], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
+    expect(parts).toEqual(['engine', 'net', 'signal', 'mobile', 'render']);
+    const inJobs = (coverage?.strategy?.matrix?.parts ?? []).flatMap((p) => p.split(' '));
+    expect([...inJobs].sort()).toEqual([...parts].sort());
     // These tests (tests/ at the root) run in no workspace's suite, so CI runs them on their own.
     expect(ci).toMatch(/^ {6}- run: npm run test:repo$/m);
     expect(scripts.test).toMatch(/&& npm run test:repo$/);
