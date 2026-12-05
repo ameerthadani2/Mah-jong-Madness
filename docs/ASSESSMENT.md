@@ -1,4 +1,45 @@
-# Mahjong Mania — objective assessment, eighth pass (date: 2026-11-19)
+# Mahjong Mania — objective assessment, ninth pass (date: 2026-12-05)
+
+This re-scores the product on the same ten dimensions, weights and rubric as the eight earlier passes (the last: 2026-11-19, 6.8/10), after units 20a to 20h, 21a and 21b and the follow-up work of 2 to 5 December. Code assessed: commit `dbf088b`, 863 commits, about 136,100 lines of TypeScript, 3,681 passing tests (engine 430, net 794 with 12 expected failures, server 962 on Postgres, app logic 952, app render 477, repository 66), CI green.
+
+**Method, and its limits.** One assessor, not the panel of the earlier passes:
+- **No challengers or skeptics.** The eighth pass's findings, and the fixes each unit reported against them, were taken as the starting point; every dimension a unit touched was then re-checked with fresh evidence, listed below. The scores are mine alone, so they are less certain than a panel's.
+- **A conflict.** The same session did much of the engineering work it scores here (the render tests, the lint rules, the coverage floors), so engineering quality was scored strictly. An independent panel should re-score it.
+- **Fresh evidence.** The engine's scorer against its independent oracle on two new seeds (40,000 ordinary wins, 16,000 win situations, 2,000 wins played through the game): all agree. Pro against Club on two fresh 4,000-hand prefixes (`ninth-dec5-a`, `ninth-dec5-b`). A fuzzer soak of 1,200 new scenarios (seeds 105001 to 105600, honest and mixed). `npm audit` on the day. The production bundle booted on Postgres and played a hand with the smoke test. The showcase screenshots of 27 November.
+- **What was not checked.** Nothing ran on a phone; the app was looked at through its screenshots and render tests, not driven; no new attacks on the audit were written; the server's multiplayer probes were not re-run by hand.
+
+## Scorecard (ninth pass)
+
+| Dimension (weight) | 19 Nov | **5 Dec** | Why, in one line | Top gap |
+|---|---|---|---|---|
+| Rules fidelity and engine (12%) | 7.9 | **8.1** | Tests now play games through to the voided 地胡 and 人胡 cases; on new seeds the independent oracle agrees on all 58,000 wins. Three mutants still survive, two of them argued unreachable; 七對子, 十三么 and kong timing are still not options. | Recorded hands from a shipped Taiwanese product (owner); the variants as options |
+| Fairness, anti-rigging (10%) | 7.1 | **7.9** | Unit 20's eight rounds closed the three major holds and every later gap their malicious rechecks found. On 1,200 fresh fuzz scenarios no honest hand was red and one attack (N1w, already open) stayed amber with the end verified. What is left is stated in FAIRNESS.md or run as an expected failure in CI. | The N1 family (amber where red is due); the honest red when a seat is opened on another device right after a commit request |
+| Online multiplayer, clubs (14%) | 7.2 | **7.4** | Strangers behind one carrier address are rated again (only the linked pair is not), same-address pairs are apart for one UTC day, and a restore refuses a relabelled bot seat or a made-up hand record. Still nothing deployed or played across real networks. | Deploy and play on phones (owner) |
+| Visual design, UX, feel (14%) | 7.2 | **7.5** | The opponents' discards fit small portrait at Extra-large tiles (a "+N" chip and a whole-pond sheet), the result sheet is a modal, the Chinese wording and its heavy face are in, and 477 render tests reach 90% of the screens' lines. 11 of 16 sounds are placeholders, two small layout cases are open, nothing has run on a phone. | Commissioned audio and a device run (owner) |
+| Learning, single-player (8%) | 6.7 | **7.2** | Discard puzzles place their answer among the tiles rules of thumb throw, so none of 101 rules gets more than 41% of hard puzzles; the coach and the puzzles agree; paced Rush and daily scripts wait for an admin. Hard value puzzles still fall to "chase the pattern when it is worth about twice the 台" (299 of 300). | New value-puzzle builds; calibration on real players (owner) |
+| Monetisation, compliance, legal (10%) | 6.8 | **7.1** | A TRANSFER before its purchase now moves it, store extensions are honoured within a stated bound, a refunded diamond pack takes back what it bought, and the free hand review is counted on the server. No purchase has gone through a real store; the legal texts are drafts. | Store products and a sandbox run; counsel (owner) |
+| Production, backend, platform (12%) | 6.5 | **6.6** | The production bundle boots on Postgres, migrates and passes the smoke test. Advisories published after 19 November had put a denial of service in the game server's WebSocket library (ws 8.22.1); it was patched on 5 December. Nothing is deployed, android-play has never run, the iOS runs of 1 November failed. | First deploy and builds (owner) |
+| Engineering quality (8%) | 7.3 | **7.9** | No app test reads source code (25 of 94 did); rules over all source are lint rules on the syntax tree; 173 mutations behind the new render tests, all caught; `client.ts` and `puzzles.ts` split and shown unchanged against the code before. Four server files are still over 1,200 lines and CI takes 17 to 20 minutes. | Split `clubs.ts`, `rooms.ts`, `repos/memory.ts` and `host.ts`; an independent re-score |
+| Bot strength (6%) | 4.8 | **4.8** | Pro's strength code is unchanged: on two fresh prefixes Pro scored +1.71 (se 3.05) and +1.37 (se 3.10) points a hand over Club, so it is still not shown stronger, and it is still part of Coach Gold. | A Pro that beats Club at 95% on held-out seeds |
+| Market position (6%) | 4.5 | **4.5** | Unchanged: 47 of 47 owner items are open, nothing has shipped, Simplified-Chinese devices get English. | Trademark, licence, deployment, builds (owner) |
+
+**Overall weighted score: 7.1 / 10** (6.8 on 19 November). By the three questions the owner asked: function (rules, fairness, multiplayer, production) 7.5, features (UX, learning, bots, monetisation) 6.9, engineering 7.9, with the market at 4.5.
+
+## The path to 10
+
+Engineering alone can take the product to about 8. Five dimensions are capped by what only the owner can do: a 10 needs real players on real phones, real purchases and a published app.
+
+Engineering, in order:
+1. **A Pro that beats Club at 95% on held-out seeds**, by a model that plays its discards out or reads danger far better (bot strength, and what Coach Gold sells).
+2. **Fairness:** the N1 family red where it is due, and no honest red when a seat is opened on another device right after a commit request.
+3. **Learning:** value puzzles no short rule answers.
+4. **Rules:** 七對子, 十三么 and the other common variants as table options.
+5. **Engineering:** the four oversized server files split; a faster CI.
+6. **UX:** the two open layout cases, colour-blind tile marks, Simplified Chinese.
+
+Owner, in the order of `docs/OWNER_TODO.md`: the web preview (GitHub Pages), the game server (Fly and Neon), Expo, Apple and Google builds, a run on real phones, store products and a sandbox purchase, counsel and trademark, commissioned audio and a Taiwanese voice, a native zh-TW review, and a beta with real clubs.
+
+# Eighth pass (2026-11-19), kept for its detail
 
 This re-scores the product on the same ten dimensions, weights and rubric as the seven earlier passes: 2026-11-04 (3.7/10), 2026-11-06 (5.4/10), 2026-11-13 (6.2/10), 2026-11-16 (6.5/10), and the fifth, sixth and seventh passes on 2026-11-17 (6.6, 6.7 and 6.7/10). Code assessed: commit `08570e9`, 657 commits, about 108,300 lines of TypeScript, 2,976 passing tests (engine 416, net 448, server 920 on Postgres, app 876, render 259, root project 57). Every gate was green locally, after one flaky screenshot check was fixed, and on GitHub CI (run 117).
 
