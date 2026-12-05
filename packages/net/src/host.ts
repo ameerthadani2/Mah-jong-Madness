@@ -715,7 +715,7 @@ export class TableHost {
         return this.broadcast(() => ({ t: 'chat', seat: seat.seat, name: seat.name, text }));
       }
       case 'emote': {
-        // Only a known emote id is relayed (whether the sender owns a paid pack is the server's check: apps/signal rooms.ts).
+        // Only a known emote id is relayed (whether the sender owns a paid pack is the server's check: apps/signal roompeers.ts).
         const emote = msg.emote;
         if (!isTableEmoteId(emote)) return;
         if (!this.takeToken(`emote:${seat.seat}`, EMOTE_BUCKET)) return;

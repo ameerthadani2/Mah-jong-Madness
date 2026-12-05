@@ -22,7 +22,7 @@ const BY_CODE: Readonly<Record<string, string>> = {
   move_unsaved: 'online.errors.moveUnsaved',
 };
 
-/** The servers' own sentences (apps/signal/src/rooms.ts, packages/net/src/host.ts), for errors that arrive without a code. */
+/** The servers' own sentences (apps/signal/src/roomcore.ts, packages/net/src/host.ts), for errors that arrive without a code. */
 const BY_MESSAGE: ReadonlyArray<readonly [RegExp, string]> = [
   [/already has a seat at this table/i, 'online.errors.alreadySeated'],
   [/^room not found or full/i, 'online.errors.roomUnavailable'],

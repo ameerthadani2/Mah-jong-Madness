@@ -29,7 +29,7 @@
  * of four within the rating spread is seated at once; any group is seated, with Club bots in the
  * empty seats, once its first player has waited `fillMs` (QUICK_MATCH_FILL_MS, default 20 s), so a
  * solo player always gets a game. Each player of a seated group gets `{t:'matched', room, humans, bots}` and
- * joins the table by its code as usual (rooms.ts restricts it to them and starts it by itself).
+ * joins the table by its code as usual (roompeers.ts restricts it to them and roomtables.ts starts it by itself).
  * `{t:'leave_queue'}` or closing the socket leaves; a second socket of the same account replaces
  * the first (`{t:'queue_error', code:'replaced'}` to the old one) and keeps its place.
  *

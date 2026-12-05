@@ -6,7 +6,7 @@
  * can reach another player.
  *
  * The paid emote packs are listed here with their product ids so the server can check that the
- * sender owns the pack (apps/signal rooms.ts). The app's shop keeps the same lists
+ * sender owns the pack (apps/signal roompeers.ts). The app's shop keeps the same lists
  * (apps/mobile/src/monetisation/cosmetics.ts); a test there fails when the two drift apart.
  */
 

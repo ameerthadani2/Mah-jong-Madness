@@ -19,7 +19,11 @@ With no environment at all the server runs: accounts, clubs and tables are kept 
 | `src/shutdown.ts` | The stop on SIGTERM or SIGINT: closes the server, analytics, error reporting and database in order and gives the exit code (1 when the final table write did not reach the store) |
 | `src/api.ts` | The HTTP routes below |
 | `src/sockets.ts` | WebSocket limits, the `hello` session handshake, heartbeat, routing into the room registry |
-| `src/rooms.ts` | Rooms, hosted tables, the club table gate, keep-alive |
+| `src/rooms.ts` | Rooms, hosted tables, the club table gate, keep-alive: the room registry (`RoomRegistry`), whose file holds what the rest of the server does to its tables (the timers, a club closing a table or taking an account off one, the lookups, stopping for a restart) and is built on the three below |
+| `src/roomcore.ts` | What the room registry keeps (sockets, rooms, its options), the sentences and close codes a socket is sent, and `ServerTransport`, through which a hosted table reaches its room |
+| `src/roomtables.ts` | Opening hosted and quick-match tables (from a socket, the API or a snapshot), a quick-match table's start, who controls a table, and what opening one is charged |
+| `src/roompeers.ts` | Each socket: `hello` and the account and name it binds, every frame it sends, the per-account and per-address allowances, entering and leaving rooms and the watchers' places |
+| `src/emotepacks.ts` | Who owns which paid emote pack, read from the wallet and remembered per account for the tables |
 | `src/clubs.ts` | Clubs, members, standings and seasons, table listings; writes each changed club through `repos.clubs`; emits `table_opened` / `member_approved` for push |
 | `src/catalog.ts` | The server's product table (diamond packs, Coach Gold and The Four Winds Club, cosmetics and sets); ids match `apps/mobile/src/monetisation/catalog.ts` |
 | `src/matchmaking.ts` | The quick-match queue: arrival-order groups of four, Club bots after `QUICK_MATCH_FILL_MS`, blocked pairs and accounts of one device or one IPv6 /64 apart, accounts of one IPv4 address apart unless the alternative is bots, a per-process count of pairs that keep sitting together (`GET /api/admin/quick-match/pairs`), banned and under-18 accounts refused, one quick-match table per account (a table left on purpose, before or after it started, frees the account), each table charged to its players' create allowance; a player waiting for that allowance is told how long in `queue_status.cooldownMs` |

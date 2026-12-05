@@ -82,11 +82,11 @@ class FakeSocket {
   }
 }
 
-/** The game server's close code for a banned account (BANNED_CLOSE_CODE in apps/signal/src/rooms.ts). */
+/** The game server's close code for a banned account (BANNED_CLOSE_CODE in apps/signal/src/roomcore.ts). */
 const BANNED_CLOSE = 4403;
 /** The game server's close code for a hello it could not finish checking in time (apps/signal/src/sockets.ts). */
 const TRY_AGAIN_LATER = 1013;
-/** The game server's sentence to a watcher whose place a player needed (WATCHER_DROPPED in apps/signal/src/rooms.ts). */
+/** The game server's sentence to a watcher whose place a player needed (WATCHER_DROPPED in apps/signal/src/roompeers.ts). */
 const WATCHER_DROPPED = 'A player needed your place at this table; join again to sit down.';
 const TOKEN = '0123456789abcdef0123456789abcdef';
 /** The four seats every welcome lists (the table client takes a welcome without them as malformed). */

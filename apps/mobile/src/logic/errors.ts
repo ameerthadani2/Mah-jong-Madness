@@ -31,7 +31,7 @@ const RULES: ReadonlyArray<{ test: RegExp; key: string }> = [
  * (limits) become parameters.
  */
 const KNOWN: ReadonlyArray<{ test: RegExp; key: string; params?: (m: RegExpMatchArray) => Record<string, string> }> = [
-  // Game server (apps/signal/src/rooms.ts) and the signalling client.
+  // Game server (apps/signal/src/roomcore.ts) and the signalling client.
   { test: /^only server-hosted tables can be created/i, key: 'errors.hostedOnly' },
   { test: /^hosted tables are disabled/i, key: 'errors.hostedDisabled' },
   { test: /^please wait a few seconds before creating another room/i, key: 'errors.createCooldown' },

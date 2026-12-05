@@ -118,7 +118,7 @@ export function nextDelayMs(s: ReconnectState): number | null {
 
 /**
  * The game server's sentence to a watcher (a peer at a table without a seat) whose place a player
- * needed: it arrives as the signalling error `closed` (WATCHER_DROPPED in apps/signal/src/rooms.ts).
+ * needed: it arrives as the signalling error `closed` (WATCHER_DROPPED in apps/signal/src/roompeers.ts).
  */
 export const WATCHER_MADE_WAY = /^a player needed your place at this table/i;
 

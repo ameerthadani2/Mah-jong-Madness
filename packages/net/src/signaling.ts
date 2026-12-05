@@ -24,7 +24,7 @@ export const UNAUTHORISED_MESSAGE = 'Unauthorised: the game server did not accep
 export const BANNED_CLOSE_CODE = 4403;
 /** `connect()` rejects with this message when the server closes with 4403. */
 export const BANNED_MESSAGE = 'Banned: this account has been banned from online play.';
-/** The server's answer to a create or join for a room that has ended, been reaped or is full (apps/signal/src/rooms.ts). */
+/** The server's answer to a create or join for a room that has ended, been reaped or is full (apps/signal/src/roomcore.ts). */
 export const ROOM_UNAVAILABLE_CODE = 'room_unavailable';
 export const ROOM_UNAVAILABLE_MESSAGE = 'Room not found or full';
 
