@@ -18,7 +18,7 @@ concurrency:
 jobs:
   # The suites run as parallel jobs: the coverage runs, the slowest part, as three (engine, net, and the server with the
   # app), and everything else in one. On 5 December 2026 they ran one after another in a single job of 20 minutes, 15 of
-  # them coverage (engine 5.4, net 5.3, server 2.6, the app's .tsx 1.2, its .ts 0.4).
+  # them coverage (engine 5.4, net 5.3, server 2.6, the app's .tsx 1.2, its .ts 0.4); in parallel, the slowest job took under 9.
   checks:
     # A pull request from a branch of this repository is already tested by its push; only a pull
     # request from a fork runs here, so the suite does not run twice for one commit.
