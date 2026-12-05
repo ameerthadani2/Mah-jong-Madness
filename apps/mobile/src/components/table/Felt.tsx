@@ -7,7 +7,7 @@
  * DiscardsSheet.tsx), so what the felt has no room for is one tap away.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import { Text } from '../Text';
 import type { Hint, PlayerView, TableView, TileId } from '@mjm/engine';
 import { DiscardPool, FeltFrame, meldSizes, MeldsAndFlowers, SeatBadge, tilesOf, WallRing } from '../TableParts';
@@ -20,7 +20,7 @@ import { CROSS_PAD, fitPortraitFelt, portraitDealFits } from '../../display/port
 import { CoachPanel } from './CoachPanel';
 import { acrossTagBeside } from '../../logic/seatName';
 import { slideFrom } from './feel';
-import { compactCompassSize, dockHeight, landscapeWallSize, slopFor, type ActionDock, type TableLayout } from './layout';
+import { compactCompassSize, dockHeight, landscapeWallSize, seatPressPad, slopFor, type ActionDock, type TableLayout } from './layout';
 
 export type PlateProps = Omit<React.ComponentProps<typeof SeatBadge>, 'size' | 'vertical' | 'maxNameWidth'>;
 
@@ -48,10 +48,31 @@ const SeatBox = React.forwardRef<React.ElementRef<typeof View>, { button: SeatBu
         {children}
       </View>
     );
-  // A seat is at least its plate (40 px tall in portrait, 37 in short landscape, before it has a pond): a 44 px press by
-  // hitSlop on a phone. (Not padded on the web: the side columns are measured for the fit with their padding, and a
-  // seat's box is its plate and pond, at least 44 px tall once it has discarded, which is when the sheet has something
-  // to show.)
+  return (
+    <SeatPress ref={ref} button={button} style={style} onLayout={onLayout} testID={testID}>
+      {children}
+    </SeatPress>
+  );
+});
+
+/**
+ * A seat is at least its plate (40 px tall in portrait, 37 to 40 in landscape on a phone, before it has a pond): a 44 px
+ * press by hitSlop on a phone. The web ignores hitSlop, so there a seat drawn shorter than that (the across seat in
+ * landscape, until it discards or wherever its column squeezes it) is padded to a 44 px press with an equal negative
+ * margin that keeps its place (layout.ts seatPressPad), from its own measured height. What it reports to `onLayout` is
+ * its box less that padding, so the felt's fits measure the seat as drawn.
+ */
+const SeatPress = React.forwardRef<React.ElementRef<typeof View>, { button: SeatButton; style?: StyleProp<ViewStyle>; onLayout?: (e: LayoutChangeEvent) => void; testID?: string; children: React.ReactNode }>(function SeatPress({ button, style, onLayout, testID, children }, ref) {
+  const [pad, setPad] = useState(0);
+  const onBoxLayout = (e: LayoutChangeEvent) => {
+    const l = e.nativeEvent.layout;
+    const drawn = l.height - 2 * pad;
+    if (Platform.OS === 'web') {
+      const next = seatPressPad(drawn);
+      if (next !== pad) setPad(next);
+    }
+    onLayout?.(pad > 0 ? { ...e, nativeEvent: { ...e.nativeEvent, layout: { ...l, height: drawn } } } : e);
+  };
   return (
     <Pressable
       ref={ref}
@@ -61,8 +82,8 @@ const SeatBox = React.forwardRef<React.ElementRef<typeof View>, { button: SeatBu
       accessibilityRole="button"
       accessibilityLabel={button.label}
       accessibilityHint={button.hint}
-      style={({ pressed }) => [style, pressed && styles.seatPressed]}
-      onLayout={onLayout}
+      style={({ pressed }) => [style, pad > 0 && { paddingVertical: pad, marginVertical: -pad }, pressed && styles.seatPressed]}
+      onLayout={onBoxLayout}
       testID={testID}
     >
       {children}

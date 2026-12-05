@@ -39,7 +39,7 @@
  * panel) and on a phone that follows the coach to a win (390x844, seed 22) (<size>-coach-*.png), or the result sheet after
  * my win in those runs puts a star of its ribbon off the title's line (ribbonCheck), or the felt fails feltCheck at one of my decisions in any
  * of those runs (the portrait felt scrolls; an opponent's discard (in landscape the across seat's), the newest of each, my
- * pond, my hand or a claim or discard button is not whole on screen; a button covers a discard; something lies over the
+ * pond, my hand or a claim or discard button is not whole on screen; a button covers a discard; a claim or discard button, or an opponent's seat, is a press under 44 px; something lies over the
  * top edge of a tile of my hand; a "+N" chip for earlier discards is cut; or the coach's press reaches over my pond or my
  * hand in portrait, or its bar meets my hand in landscape), including the felt runs at Large and Extra-large tiles and text at 390x844, 360x740, 375x667, 360x640 and
  * 320x568, and at Extra-large tiles at 568x320 and 667x375 (<size>-felt-*.png), or the table's discards sheet fails
@@ -540,6 +540,7 @@ async function coachSettled(page, advised) {
  *   is too. Landscape: the newest discard of each opponent is whole on screen, and every discard of the across seat (a
  *   side seat's column may scroll its older rows out of view).
  * - No claim or discard button covers any part of a discard on screen.
+ * - Every claim or discard button is a press of at least 44 x 44 px, and every opponent's seat one at least 44 px tall.
  * - A pond that keeps only its newest rows (display/portraitFit.ts, and fitCompactCentre on a short landscape phone)
  *   says how many it leaves out with a "+N" chip, whole on screen too.
  * - Every tile of an opponent's melds and flowers is whole on screen (none scrolled away or under its plate), and in
@@ -585,6 +586,17 @@ async function feltCheck(page) {
     const meet = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
     const BUTTONS = '[data-testid="action-dock"] [role="button"], [data-testid="action-strip"] [role="button"]';
     const buttons = [...document.querySelectorAll(BUTTONS)].filter(seen).map(shown);
+    // Every claim or discard button (the 吃 choices drawn to fit the dock among them) and every opponent's seat, a button
+    // that opens the discards sheet, takes a press of at least 44 x 44 px: the web ignores hitSlop (e2e/layout-cases.cjs
+    // meets the two cases that were under it).
+    for (const b of [...document.querySelectorAll(BUTTONS)].filter(seen)) {
+      const r = b.getBoundingClientRect();
+      if (r.width < 43.5 || r.height < 43.5) bad.push(`the button "${b.getAttribute('aria-label')}" is a ${Math.round(r.width)}x${Math.round(r.height)} px press, under 44`);
+    }
+    for (const s of [...document.querySelectorAll('[data-testid^="seat-press-"]')].filter(seen)) {
+      const r = s.getBoundingClientRect();
+      if (r.height < 43.5) bad.push(`the ${{ 1: 'right', 2: 'across', 3: 'left' }[s.dataset.testid.slice(-1)]} seat is a ${Math.round(r.width)}x${Math.round(r.height)} px press, under 44`);
+    }
     const felt = portrait && document.querySelector('[data-testid="felt-portrait"]');
     if (felt) {
       for (const e of [felt, ...felt.querySelectorAll('div')]) {

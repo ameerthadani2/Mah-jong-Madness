@@ -24,16 +24,26 @@ describe('display scale clamping', () => {
 
 describe('saved display scale', () => {
   it('round-trips a choice', () => {
-    const d = { tileScale: 1.5, textScale: 1.15 } as const;
+    const d = { tileScale: 1.5, textScale: 1.15, colourMarks: false } as const;
     expect(parseDisplayScale(serialiseDisplayScale(d))).toEqual(d);
+    const marked = { tileScale: 1, textScale: 1.3, colourMarks: true } as const;
+    expect(parseDisplayScale(serialiseDisplayScale(marked))).toEqual(marked);
+  });
+
+  it('keeps the colour-blind marks off unless a choice saved them on', () => {
+    expect(DEFAULT_DISPLAY_SCALE.colourMarks).toBe(false);
+    // A choice saved before the marks existed: sizes kept, marks off.
+    expect(parseDisplayScale('{"tileScale":1.25,"textScale":1.15}')).toEqual({ tileScale: 1.25, textScale: 1.15, colourMarks: false });
+    expect(parseDisplayScale('{"colourMarks":true}')).toEqual({ tileScale: 1, textScale: 1, colourMarks: true });
+    for (const v of ['"yes"', '1', 'null', '{}']) expect(parseDisplayScale(`{"colourMarks":${v}}`).colourMarks).toBe(false);
   });
 
   it('reads nothing, garbage or old shapes as Normal (or the nearest step)', () => {
     expect(parseDisplayScale(null)).toEqual(DEFAULT_DISPLAY_SCALE);
     expect(parseDisplayScale('not json')).toEqual(DEFAULT_DISPLAY_SCALE);
     expect(parseDisplayScale('[1,2]')).toEqual(DEFAULT_DISPLAY_SCALE);
-    expect(parseDisplayScale('{"tileScale":3}')).toEqual({ tileScale: 1.5, textScale: 1 });
-    expect(parseDisplayScale('{"textScale":"big"}')).toEqual({ tileScale: 1, textScale: 1 });
+    expect(parseDisplayScale('{"tileScale":3}')).toEqual({ tileScale: 1.5, textScale: 1, colourMarks: false });
+    expect(parseDisplayScale('{"textScale":"big"}')).toEqual({ tileScale: 1, textScale: 1, colourMarks: false });
   });
 });
 

@@ -1,7 +1,8 @@
 /**
  * Display scale: how large the tiles and the reading text are drawn. Two independent settings, each with three
- * steps (Normal, Large, Extra large). Pure, so the clamping, the saved format and the OS floor are unit-tested;
- * the React provider lives in ./DisplayScale.tsx.
+ * steps (Normal, Large, Extra large), and one switch beside them: colour-blind marks (components/tileMarks.ts), off
+ * until the player turns them on. Pure, so the clamping, the saved format and the OS floor are unit-tested; the React
+ * provider lives in ./DisplayScale.tsx.
  */
 
 export const TILE_SCALES = [1, 1.25, 1.5] as const;
@@ -16,9 +17,11 @@ export type ScaleStep = (typeof SCALE_STEPS)[number];
 export interface DisplayScale {
   tileScale: TileScale;
   textScale: TextScale;
+  /** Colour-blind marks: a shape or letter wherever the table says something by colour alone (components/tileMarks.ts). */
+  colourMarks: boolean;
 }
 
-export const DEFAULT_DISPLAY_SCALE: DisplayScale = { tileScale: 1, textScale: 1 };
+export const DEFAULT_DISPLAY_SCALE: DisplayScale = { tileScale: 1, textScale: 1, colourMarks: false };
 
 /** Its own storage key, so the saved Settings shape is unchanged. */
 export const DISPLAY_KEY = 'mjm.display';
@@ -50,14 +53,15 @@ export function parseDisplayScale(raw: string | null | undefined): DisplayScale 
     const obj: unknown = JSON.parse(raw);
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return DEFAULT_DISPLAY_SCALE;
     const o = obj as Record<string, unknown>;
-    return { tileScale: clampTileScale(o.tileScale ?? 1), textScale: clampTextScale(o.textScale ?? 1) };
+    // Only a saved `true` turns the marks on: a choice saved before they existed, or anything else, reads as off.
+    return { tileScale: clampTileScale(o.tileScale ?? 1), textScale: clampTextScale(o.textScale ?? 1), colourMarks: o.colourMarks === true };
   } catch {
     return DEFAULT_DISPLAY_SCALE;
   }
 }
 
 export function serialiseDisplayScale(d: DisplayScale): string {
-  return JSON.stringify({ tileScale: clampTileScale(d.tileScale), textScale: clampTextScale(d.textScale) });
+  return JSON.stringify({ tileScale: clampTileScale(d.tileScale), textScale: clampTextScale(d.textScale), colourMarks: d.colourMarks === true });
 }
 
 /** Which of the three steps a scale is (0 Normal, 1 Large, 2 Extra large). */

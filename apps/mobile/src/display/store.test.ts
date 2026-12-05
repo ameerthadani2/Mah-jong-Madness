@@ -17,23 +17,26 @@ describe('DisplayScaleStore', () => {
   it('starts at Normal and persists a choice under its own key', async () => {
     const kv = memory();
     const s = new DisplayScaleStore(kv);
-    expect(s.get()).toEqual({ tileScale: 1, textScale: 1 });
+    expect(s.get()).toEqual({ tileScale: 1, textScale: 1, colourMarks: false });
     await s.set({ tileScale: 1.5 });
     await s.set({ textScale: 1.15 });
-    expect(s.get()).toEqual({ tileScale: 1.5, textScale: 1.15 });
-    expect(JSON.parse(kv.data[DISPLAY_KEY])).toEqual({ tileScale: 1.5, textScale: 1.15 });
+    expect(s.get()).toEqual({ tileScale: 1.5, textScale: 1.15, colourMarks: false });
+    expect(JSON.parse(kv.data[DISPLAY_KEY])).toEqual({ tileScale: 1.5, textScale: 1.15, colourMarks: false });
+    // The colour-blind marks are saved beside the sizes, under the same key, and leave the sizes as they were.
+    await s.set({ colourMarks: true });
+    expect(JSON.parse(kv.data[DISPLAY_KEY])).toEqual({ tileScale: 1.5, textScale: 1.15, colourMarks: true });
     // Nothing else is written: the saved Settings shape is untouched.
     expect(Object.keys(kv.data)).toEqual([DISPLAY_KEY]);
   });
 
   it('loads the saved choice on the next launch', async () => {
-    const s = new DisplayScaleStore(memory({ [DISPLAY_KEY]: '{"tileScale":1.25,"textScale":1.3}' }));
-    expect(await s.load()).toEqual({ tileScale: 1.25, textScale: 1.3 });
+    const s = new DisplayScaleStore(memory({ [DISPLAY_KEY]: '{"tileScale":1.25,"textScale":1.3,"colourMarks":true}' }));
+    expect(await s.load()).toEqual({ tileScale: 1.25, textScale: 1.3, colourMarks: true });
   });
 
   it('clamps out-of-range values on load and on set', async () => {
     const s = new DisplayScaleStore(memory({ [DISPLAY_KEY]: '{"tileScale":4,"textScale":0}' }));
-    expect(await s.load()).toEqual({ tileScale: 1.5, textScale: 1 });
+    expect(await s.load()).toEqual({ tileScale: 1.5, textScale: 1, colourMarks: false });
     await s.set({ textScale: 2 as never });
     expect(s.get().textScale).toBe(1.3);
   });
@@ -41,7 +44,7 @@ describe('DisplayScaleStore', () => {
   it('survives broken storage', async () => {
     const broken: KeyValueStore = { getItem: () => Promise.reject(new Error('nope')), setItem: () => Promise.reject(new Error('nope')) };
     const s = new DisplayScaleStore(broken);
-    expect(await s.load()).toEqual({ tileScale: 1, textScale: 1 });
+    expect(await s.load()).toEqual({ tileScale: 1, textScale: 1, colourMarks: false });
     await s.set({ tileScale: 1.25 });
     expect(s.get().tileScale).toBe(1.25);
   });
@@ -59,5 +62,15 @@ describe('DisplayScaleStore', () => {
     await loading;
     expect(s.get().tileScale).toBe(1.5);
     expect(seen).toEqual([1.5]);
+  });
+
+  it('notifies listeners when only the colour-blind marks change', async () => {
+    const s = new DisplayScaleStore(memory());
+    const seen: boolean[] = [];
+    s.subscribe((v) => seen.push(v.colourMarks));
+    await s.set({ colourMarks: true });
+    await s.set({ colourMarks: true });
+    await s.set({ colourMarks: false });
+    expect(seen).toEqual([true, false]);
   });
 });

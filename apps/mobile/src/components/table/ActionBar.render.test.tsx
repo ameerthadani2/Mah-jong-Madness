@@ -6,6 +6,7 @@ import type { Action, TableView, TileId } from '@mjm/engine';
 import { ActionBar } from './ActionBar';
 import { setLocalePreference } from '../../i18n';
 import { contrast } from '../../theme';
+import { fitChiChoices, MIN_TOUCH } from './layout';
 
 /**
  * A phone's portrait claim strip and short landscape dock (`compact`) keep to one row, so they never take height from the
@@ -131,6 +132,61 @@ describe('the short landscape dock, which never scrolls a button out of view', (
     } finally {
       setLocalePreference('auto');
     }
+  });
+
+  describe('three 吃 options opened in the 240 px dock (568x320), which scrolled the third out of view', () => {
+    const THREE: Action[] = [{ type: 'pass' }, chi(16, 20), chi(20, 28), chi(28, 32)];
+    const style = (el: unknown) => StyleSheet.flatten((el as { props: { style: unknown } }).props.style as never) as { minWidth?: number; paddingHorizontal?: number; gap?: number; width?: number };
+    /** A button's outline (its shell) and face, as ActionBar's ClaimButton draws them. */
+    const parts = (el: ReturnType<typeof screen.getByTestId>) => {
+      const shell = el.children[0] as unknown as { children: unknown[] };
+      return { shell: style(shell), face: style(shell.children[0]) };
+    };
+    const buttons = () => ['claim-chi-back', 'claim-pass', 'claim-chi-0', 'claim-chi-1', 'claim-chi-2'].map((id) => screen.getByTestId(id));
+
+    it.each([
+      ['English', 'en', [330, 301]],
+      ['Traditional Chinese', 'zh-TW', [301]],
+    ] as const)('in %s, draws ‹, Pass and every option to fit, each a 44 pt press with its two tiles at 16 px', async (_name, locale, widths) => {
+      setLocalePreference(locale);
+      try {
+        await render(dock(THREE, 24));
+        await fireEvent.press(screen.getByTestId('claim-chi-open'));
+        // As the web build drew it at 568x320 before: 301 px with Pass's English gloss gone (more with it), in either language.
+        for (const w of widths) await fireEvent(screen.getByTestId('chi-choices'), 'layout', layout(w));
+        const fit = fitChiChoices(240, 3);
+        expect(fit).toMatchObject({ fits: true, tile: 16 });
+        expect(style(screen.getByTestId('chi-choices')).gap).toBe(fit.gap);
+        for (const b of buttons()) {
+          const { shell, face } = parts(b);
+          expect(shell.minWidth).toBe(MIN_TOUCH);
+          expect(face.paddingHorizontal).toBe(fit.pad);
+        }
+        for (const id of ['claim-chi-0', 'claim-chi-1', 'claim-chi-2']) {
+          const tiles = within(screen.getByTestId(id)).getAllByTestId(/^tile-/);
+          expect(tiles.map((x) => style(x).width)).toEqual([16, 16]);
+        }
+        // Pass keeps no gloss there, every option its spoken name, and the row stays drawn so once it fits.
+        expect(within(screen.getByTestId('claim-pass')).queryByText('Pass')).toBeNull();
+        expect(screen.getByTestId('claim-chi-2').props.accessibilityLabel).toMatch(locale === 'en' ? /^Chow: 8 Character, 9 Character$/ : /^吃：八萬、九萬$/);
+        await fireEvent(screen.getByTestId('chi-choices'), 'layout', layout(fit.width));
+        expect(parts(screen.getByTestId('claim-chi-0')).shell.minWidth).toBe(MIN_TOUCH);
+      } finally {
+        setLocalePreference('auto');
+      }
+    });
+
+    it('keeps the usual sizes where the row fits as drawn, and in a strip that may wrap', async () => {
+      await render(dock(THREE, 24, 400));
+      await fireEvent.press(screen.getByTestId('claim-chi-open'));
+      await fireEvent(screen.getByTestId('chi-choices'), 'layout', layout(301));
+      expect(parts(screen.getByTestId('claim-chi-0')).shell.minWidth).toBe(52);
+      expect(within(screen.getByTestId('claim-pass')).getByText('Pass')).toBeOnTheScreen();
+      await render(<ActionBar actions={THREE} act={() => {}} selected={null} hint={null} view={view(24)} compact />);
+      await fireEvent.press(screen.getByTestId('claim-chi-open'));
+      await fireEvent(screen.getByTestId('chi-choices'), 'layout', layout(301));
+      expect(parts(screen.getByTestId('claim-chi-0')).shell.minWidth).toBe(52);
+    });
   });
 
   it('keeps a row that fits as it is, and a strip that may wrap never measures itself', async () => {

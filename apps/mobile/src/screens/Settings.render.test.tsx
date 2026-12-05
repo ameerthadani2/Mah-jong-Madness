@@ -8,6 +8,8 @@ import { FakeProviders, sessionClient } from '../test/providers';
 import { DisplayScaleProvider, displayScale } from '../display/DisplayScale';
 import { DEFAULT_PROFILE, DEFAULT_SETTINGS, type Settings } from '../storage';
 import { en } from '../i18n/locales';
+import { setLocalePreference } from '../i18n';
+import { DISPLAY_KEY } from '../display/scale';
 import { consent, telemetryAvailable } from '../telemetry';
 import { storeServer } from '../monetisation/server';
 import type { SupportContact } from '../legal/support';
@@ -26,7 +28,8 @@ beforeEach(async () => {
   await AsyncStorage.clear();
 });
 afterEach(() => {
-  displayScale.set({ tileScale: 1, textScale: 1 });
+  displayScale.set({ tileScale: 1, textScale: 1, colourMarks: false });
+  setLocalePreference('auto');
   mockSupport = null;
 });
 
@@ -100,6 +103,50 @@ describe('Settings tile size', () => {
     expect(displayScale.get().textScale).toBe(1);
     expect(within(card).getAllByRole('button', { name: 'Large' })[0]).toBeSelected();
     expect(textNormal).toBeSelected();
+  });
+});
+
+describe('Settings colour-blind marks', () => {
+  // The previews are pictures, hidden from screen readers: queried with the hidden elements.
+  const HIDDEN = { includeHiddenElements: true };
+  const marksIn = (el: ReturnType<typeof screen.getByTestId>) => within(el).queryAllByTestId(/^(mark-|tick-mark|cross-mark)/, HIDDEN).length;
+
+  it('are off at first; the switch turns them on, saves them beside the sizes and shows them in its preview', async () => {
+    await renderSettings();
+    const card = screen.getByTestId('display-settings');
+    const marks = within(card).getByRole('switch', { name: 'Colour-blind marks' });
+    expect(marks).not.toBeChecked();
+    expect(displayScale.get().colourMarks).toBe(false);
+    // The preview: a plant and a season of one number, two dragons, a tile ringed right and one ringed wrong; no marks yet.
+    expect(marksIn(screen.getByTestId('marks-preview', HIDDEN))).toBe(0);
+    expect(within(card).getByText(/a ring for the seasons or in a square for the plants/)).toBeOnTheScreen();
+    await fireEvent.press(marks);
+    expect(displayScale.get()).toEqual({ tileScale: 1, textScale: 1, colourMarks: true });
+    expect(within(screen.getByTestId('display-settings')).getByRole('switch', { name: 'Colour-blind marks' })).toBeChecked();
+    expect(JSON.parse((await AsyncStorage.getItem(DISPLAY_KEY))!)).toEqual({ tileScale: 1, textScale: 1, colourMarks: true });
+    // Both flowers' badges, the dragons' letters, the tick and the cross.
+    const preview = screen.getByTestId('marks-preview', HIDDEN);
+    expect(within(preview).getAllByTestId('mark-plants', HIDDEN)).toHaveLength(1);
+    expect(within(preview).getAllByTestId('mark-seasons', HIDDEN)).toHaveLength(1);
+    expect(within(preview).getAllByTestId('mark-dragon', HIDDEN)).toHaveLength(2);
+    expect(within(preview).getAllByTestId('tick-mark', HIDDEN)).toHaveLength(1);
+    expect(within(preview).getAllByTestId('cross-mark', HIDDEN)).toHaveLength(1);
+    // The preview is a picture: hidden from screen readers, as the tile-size preview is.
+    expect(preview.props).toMatchObject({ accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' });
+    await fireEvent.press(within(screen.getByTestId('display-settings')).getByRole('switch', { name: 'Colour-blind marks' }));
+    expect(displayScale.get().colourMarks).toBe(false);
+    expect(marksIn(screen.getByTestId('marks-preview', HIDDEN))).toBe(0);
+  });
+
+  it('are named and explained in Traditional Chinese, where the dragons keep no letter', async () => {
+    setLocalePreference('zh-TW');
+    await renderSettings();
+    const card = screen.getByTestId('display-settings');
+    await fireEvent.press(within(card).getByRole('switch', { name: '色盲輔助標記' }));
+    expect(within(card).getByText(/四季印在實心圓裡、四君子印在方框裡/)).toBeOnTheScreen();
+    const preview = screen.getByTestId('marks-preview', HIDDEN);
+    expect(within(preview).queryAllByTestId('mark-dragon', HIDDEN)).toHaveLength(0);
+    expect(within(preview).getAllByTestId(/^mark-(plants|seasons)$/, HIDDEN)).toHaveLength(2);
   });
 });
 

@@ -1,16 +1,27 @@
 /**
- * Settings → Display: tile size and text size, each Normal / Large / Extra large (src/display). The choice is
- * saved under its own storage key and shows straight away in the preview row.
+ * Settings → Display: tile size and text size, each Normal / Large / Extra large (src/display), and the colour-blind
+ * marks (components/tileMarks.ts), off until the player turns them on. The choice is saved under its own storage key and
+ * shows straight away in the preview rows.
  */
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
+import { KIND_DRAGON, KIND_FLOWER } from '@mjm/engine';
 import { useT } from '../i18n';
 import { useDisplayScale } from '../display/DisplayScale';
 import { SCALE_STEPS, TEXT_SCALES, TILE_SCALES } from '../display/scale';
 import { Tile, scaledTile } from './Tile';
-import { Card, Chip, H2, P, Row } from './Ui';
+import { Card, Chip, H2, P, Row, Toggle } from './Ui';
 
 const PREVIEW = [0, 9, 18, 27, 31] as const;
+/** What the marks change: a plant and a season of one number, two dragons, and a tile ringed right and one ringed wrong. */
+const MARKS_PREVIEW = [
+  { kind: KIND_FLOWER },
+  { kind: KIND_FLOWER + 4 },
+  { kind: KIND_DRAGON },
+  { kind: KIND_DRAGON + 1 },
+  { kind: 4, highlight: 'good' },
+  { kind: 5, highlight: 'bad' },
+] as const;
 
 export function DisplaySettings() {
   const { t } = useT();
@@ -43,6 +54,17 @@ export function DisplaySettings() {
         <P dim>{t('settings.display.textHelp')}</P>
         {d.osScale > 1 && <P dim>{t('settings.display.osFloor', { pct: Math.round(d.osScale * 100) })}</P>}
       </View>
+      <View style={styles.item}>
+        <Toggle label={t('settings.display.marks')} value={d.colourMarks} onChange={d.setColourMarks} />
+        <View style={styles.preview} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" testID="marks-preview">
+          {MARKS_PREVIEW.map((p) => (
+            <View key={p.kind} style={styles.marksTile}>
+              <Tile kind={p.kind} size={scaledTile('sm', d.tileScale)} highlight={'highlight' in p ? p.highlight : undefined} />
+            </View>
+          ))}
+        </View>
+        <P dim>{t('settings.display.marksHelp')}</P>
+      </View>
     </Card>
   );
 }
@@ -51,4 +73,6 @@ const styles = StyleSheet.create({
   item: { gap: 6 },
   chips: { flexWrap: 'wrap', rowGap: 8 },
   preview: { flexDirection: 'row', flexWrap: 'wrap', gap: 2, rowGap: 4, paddingVertical: 4 },
+  // Room for a ring, and the mark that sits over it.
+  marksTile: { padding: 4 },
 });

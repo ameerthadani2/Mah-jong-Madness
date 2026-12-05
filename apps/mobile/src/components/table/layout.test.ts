@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { calloutMs, RESULT_HOLD_MS, rollUp, rollUpMs, slideFrom } from './feel';
-import { ACTION_DOCK_H, CENTRE_KEEP, COACH_PANEL_MAX, coachBarLines, compactCompassSize, dockHeight, fitTile, handLayout, landscapeWallSize, matchOverLayout, MIN_TOUCH, pinnedCoachFace, portraitCoachStatus, resultLayout, slopFor, tableLayout, TAP_HINT_DOCK_H } from './layout';
+import { ACTION_DOCK_H, CENTRE_KEEP, CHI_FIT_GAP, CHI_FIT_MIN_TILE, CLAIM_BORDER, COACH_PANEL_MAX, coachBarLines, compactCompassSize, dockHeight, fitChiChoices, fitTile, handLayout, landscapeWallSize, matchOverLayout, MIN_TOUCH, pinnedCoachFace, portraitCoachStatus, resultLayout, seatPressPad, slopFor, tableLayout, TAP_HINT_DOCK_H } from './layout';
 
 describe('tableLayout', () => {
   it('docks the claim buttons over the centre column in landscape, never over a side pond', () => {
@@ -184,6 +184,41 @@ describe('touch targets', () => {
     for (const size of [20, 32, 38, 42, 44, 60]) expect(size + 2 * slopFor(size)).toBeGreaterThanOrEqual(MIN_TOUCH);
     expect(slopFor(60)).toBe(0);
     expect(slopFor(60, 4)).toBe(4);
+  });
+
+  it("pads an opponent's seat on the web to a 44 pt press, from its height as drawn", () => {
+    // The across seat in landscape on a phone, its plate alone before it discards: 37 to 40 px.
+    for (const drawn of [37, 38, 39, 40, 43]) expect(drawn + 2 * seatPressPad(drawn), `${drawn}`).toBeGreaterThanOrEqual(MIN_TOUCH);
+    expect(seatPressPad(40)).toBe(2);
+    expect(seatPressPad(37)).toBe(4);
+    // Tall enough already (a seat with a pond, a portrait or tablet seat), or not measured yet: no padding.
+    for (const drawn of [44, 56, 98, 0, -1, NaN]) expect(seatPressPad(drawn), `${drawn}`).toBe(0);
+  });
+});
+
+describe('the 吃 choices in the short landscape dock', () => {
+  /** The dock at 568x320: the centre column (layout.ts centerW, 252 px) less its padding, as measured on the web build. */
+  const DOCK = 240;
+  const option = (f: { tile: number; pad: number }) => Math.max(MIN_TOUCH, 2 * CLAIM_BORDER + 2 * f.pad + 2 * f.tile + 1);
+
+  it('fits ‹, Pass and three options in the 240 px dock, each a 44 pt press, keeping the tiles at 16 px', () => {
+    expect(tableLayout(568, 320).centerW).toBe(252);
+    const fit = fitChiChoices(DOCK, 3);
+    expect(fit).toMatchObject({ tile: 16, pad: 3, gap: CHI_FIT_GAP, width: 239, fits: true });
+    expect(option(fit)).toBeGreaterThanOrEqual(MIN_TOUCH);
+    expect(fit.width).toBe(2 * MIN_TOUCH + 3 * option(fit) + 4 * CHI_FIT_GAP);
+    expect(fit.width).toBeLessThanOrEqual(DOCK);
+  });
+
+  it('keeps more padding where the row has the room (two options), and shrinks the tiles before giving up', () => {
+    expect(fitChiChoices(DOCK, 2)).toMatchObject({ tile: 16, pad: 4, fits: true });
+    // A dock a little narrower than any phone's: the tiles shrink, the presses stay 44 pt.
+    const narrow = fitChiChoices(236, 3);
+    expect(narrow.fits).toBe(true);
+    expect(option(narrow)).toBe(MIN_TOUCH);
+    // Narrower than five 44 pt presses: the least the row can be, and it says it does not fit (the dock then scrolls).
+    const none = fitChiChoices(200, 3);
+    expect(none).toMatchObject({ tile: CHI_FIT_MIN_TILE, pad: 2, fits: false });
   });
 });
 

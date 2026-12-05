@@ -35,14 +35,17 @@ import { DailyPuzzleScreen, PuzzleRushScreen } from './src/screens/PuzzleScreens
 import { LeaderboardScreen } from './src/screens/LeaderboardScreen';
 import { ShopScreen } from './src/screens/ShopScreen';
 import { AvatarGallery } from './src/screens/AvatarGallery';
+import { TileGallery } from './src/screens/TileGallery';
 import { captureError } from './src/telemetry';
 import { RemoteConfigProvider, useRemoteConfig } from './src/telemetry/RemoteConfig';
 import { MaintenanceBanner, UpdateRequired } from './src/telemetry/UpdateGate';
 import { PushBridge } from './src/push';
 import { DisplayScaleProvider } from './src/display/DisplayScale';
 
-/** Web-only developer gallery: open the app with #avatars. */
-const SHOW_AVATAR_GALLERY = Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.hash === '#avatars';
+/** Web-only developer galleries: open the app with #avatars, or with #tiles (which may carry options: TileGallery.tsx). */
+const PAGE_HASH = Platform.OS === 'web' && typeof window !== 'undefined' ? (window.location?.hash ?? '') : '';
+const SHOW_AVATAR_GALLERY = PAGE_HASH === '#avatars';
+const SHOW_TILE_GALLERY = /^#tiles(&|$)/.test(PAGE_HASH);
 
 function Router() {
   const { screen } = useApp();
@@ -193,6 +196,8 @@ export default function App() {
       <StatusBar style="light" hidden />
       {ready && SHOW_AVATAR_GALLERY ? (
         <AvatarGallery />
+      ) : ready && SHOW_TILE_GALLERY ? (
+        <TileGallery hash={PAGE_HASH} />
       ) : ready ? (
         <DisplayScaleProvider><AppProvider>
           <RemoteConfigProvider>

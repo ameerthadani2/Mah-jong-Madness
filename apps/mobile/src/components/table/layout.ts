@@ -157,6 +157,50 @@ export const COMPACT_DOCK_H = 50;
  */
 export const COMPACT_NARROW_DOCK = 300;
 
+/** A claim button's ink outline, each side (ActionBar.tsx). */
+export const CLAIM_BORDER = 3;
+/** The gap between the buttons of a 吃 row drawn to fit (fitChiChoices). */
+export const CHI_FIT_GAP = 4;
+/** The smallest tile a 吃 option is drawn with to fit (a pond's tile is 20 px; a small claim button's, 16). */
+export const CHI_FIT_MIN_TILE = 12;
+
+export interface ChiFit {
+  /** Each option's tiles, in px wide. */
+  tile: number;
+  /** Each button's padding, left and right, inside its outline. */
+  pad: number;
+  /** Between the buttons. */
+  gap: number;
+  /** How wide the row is drawn: ‹ and Pass at MIN_TOUCH, and the options. */
+  width: number;
+  /** Whether that is no wider than the dock. */
+  fits: boolean;
+}
+
+/**
+ * Short landscape, a claim with several 吃 options opened from its 吃 button (ActionBar.tsx): ‹ (back to the other
+ * claims), Pass and `n` options of two tiles each, in one row of a dock `width` px wide that does not wrap (240 px on a
+ * 568 px phone, at every tile size: the side seats' columns set it). Drawn as usual (small buttons, even with Pass's
+ * English gloss gone), ‹, Pass and three options took 301 px, and the dock scrolled sideways. Drawn to fit, ‹ and Pass
+ * are a MIN_TOUCH-wide press each and the options share what is left, each at least MIN_TOUCH wide: the least padding first,
+ * then smaller tiles, down to CHI_FIT_MIN_TILE. (Five buttons of 44 px and their gaps take 236 px.)
+ */
+export function fitChiChoices(width: number, n: number): ChiFit {
+  const gap = CHI_FIT_GAP;
+  const fixed = 2 * MIN_TOUCH + gap * Math.max(0, n + 1);
+  const option = (tile: number, pad: number) => Math.max(MIN_TOUCH, 2 * CLAIM_BORDER + 2 * pad + 2 * tile + 1);
+  const at = (tile: number, pad: number): ChiFit => {
+    const w = fixed + n * option(tile, pad);
+    return { tile, pad, gap, width: w, fits: w <= width };
+  };
+  for (let tile = 16; tile >= CHI_FIT_MIN_TILE; tile--)
+    for (let pad = 4; pad >= 2; pad--) {
+      const fit = at(tile, pad);
+      if (fit.fits) return fit;
+    }
+  return at(CHI_FIT_MIN_TILE, 2);
+}
+
 /** Height the landscape action dock takes: claim/discard buttons (larger on tablets), the tap-hint pill, or nothing. */
 export function dockHeight(dock: ActionDock, big: boolean, compact = false): number {
   return dock === 'buttons' ? (big ? ACTION_DOCK_H + 10 : compact ? COMPACT_DOCK_H : ACTION_DOCK_H) : dock === 'hint' ? TAP_HINT_DOCK_H : 0;
@@ -244,6 +288,17 @@ export const MIN_TOUCH = 44;
 /** hitSlop that grows a `size`-point control to at least MIN_TOUCH. */
 export function slopFor(size: number, atLeast = 0): number {
   return Math.max(atLeast, Math.ceil((MIN_TOUCH - size) / 2));
+}
+
+/**
+ * The web ignores hitSlop, so there an opponent's seat button (Felt.tsx SeatBox) is padded this much above and below,
+ * with an equal negative margin that keeps its place, to make its press at least MIN_TOUCH tall: `drawn` is the seat's
+ * box as it measures, less the padding it has now. In landscape a phone draws the across seat as its plate alone (37 to
+ * 40 px) until it has discarded; a seat already MIN_TOUCH tall, or not measured yet, takes none.
+ */
+export function seatPressPad(drawn: number): number {
+  if (!Number.isFinite(drawn) || drawn <= 0) return 0;
+  return Math.max(0, Math.ceil((MIN_TOUCH - drawn) / 2));
 }
 
 /**

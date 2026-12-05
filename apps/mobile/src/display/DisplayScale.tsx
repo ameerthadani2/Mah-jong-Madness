@@ -1,7 +1,8 @@
 /**
- * Display scale for the app: the saved tile and text sizes (./store.ts, under its own AsyncStorage key) and the
- * OS text size, offered through a context. Components read it with useDisplayScale(); without a provider they
- * get Normal sizes, so galleries and tests need nothing.
+ * Display scale for the app: the saved tile and text sizes and the colour-blind marks switch (./store.ts, under its own
+ * AsyncStorage key) and the OS text size, offered through a context. Components read it with useDisplayScale(); without
+ * a provider they get Normal sizes and no marks, so galleries and tests need nothing (a gallery that shows the marks
+ * uses DisplayScaleOverride).
  */
 import React, { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { PixelRatio, useWindowDimensions } from 'react-native';
@@ -20,6 +21,7 @@ export interface DisplayScaleValue extends DisplayScale {
   fontFactor: number;
   setTileScale: (v: TileScale) => void;
   setTextScale: (v: TextScale) => void;
+  setColourMarks: (on: boolean) => void;
 }
 
 const defaults: DisplayScaleValue = {
@@ -29,6 +31,7 @@ const defaults: DisplayScaleValue = {
   fontFactor: 1,
   setTileScale: (v) => void displayScale.set({ tileScale: v }),
   setTextScale: (v) => void displayScale.set({ textScale: v }),
+  setColourMarks: (on) => void displayScale.set({ colourMarks: on }),
 };
 
 const DisplayScaleContext = createContext<DisplayScaleValue>(defaults);
@@ -61,4 +64,11 @@ export function DisplayScaleProvider({ children }: { children: React.ReactNode }
 
 export function useDisplayScale(): DisplayScaleValue {
   return useContext(DisplayScaleContext);
+}
+
+/** What is drawn inside it reads these values over the app's own, and saves nothing (the tile gallery's marks switch). */
+export function DisplayScaleOverride({ value, children }: { value: Partial<DisplayScale>; children: React.ReactNode }) {
+  const outer = useDisplayScale();
+  const merged = useMemo<DisplayScaleValue>(() => ({ ...outer, ...value }), [outer, value]);
+  return <DisplayScaleContext.Provider value={merged}>{children}</DisplayScaleContext.Provider>;
 }
