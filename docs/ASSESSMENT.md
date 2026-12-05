@@ -25,6 +25,12 @@ This re-scores the product on the same ten dimensions, weights and rubric as the
 
 **Overall weighted score: 7.1 / 10** (6.8 on 19 November). By the three questions the owner asked: function (rules, fairness, multiplayer, production) 7.5, features (UX, learning, bots, monetisation) 6.9, engineering 7.9, with the market at 4.5.
 
+## Since this pass, not rescored
+
+- **A date-dependent test (5 December).** From noon UTC on 5 December, CI failed: a wallet test judged a coaching plan against the real clock, and the plan in its fixture ended that day. The check that decides whether a purchase shows as new (`showsPurchase` in `apps/mobile/src/monetisation/wallet.ts`) now takes the time it judges at, and the test passes the wallet's own server time (`1e2e2ef`). Every suite was then run with the clock moved 40 and 400 days ahead: no other test depends on the date.
+- **The four oversized server files are split (engineering, item 5 below).** `repos/memory.ts`, `rooms.ts`, `clubs.ts` and `host.ts` are now 24 files by concern (`e7b9162` to `baee452`). The split was checked to change nothing: the same statements and 13,454 identifiers, the same exports, the server suite on memory and Postgres, and fuzzer seeds 106001 to 106300 alike before and after. No source file is over 1,200 lines now; the largest is `packages/net/src/clientrecords.ts` (1,059).
+- **New hard value puzzles, tried and not adopted (learning, item 3).** A rebuild drew each hard puzzle from a table of hand types and winning-tile shares chosen so that no threshold on one number decides it. On 600 held-out puzzles the best such threshold fell from 100% to 69% right. But an independent attack still found one-factor rules that answer about 90%: a list of which 台 values mean "chase", fitted on other seeds, because each hand type gives its own cluster of values. The rebuild also made 78% of hard value puzzles the same hand (小四喜 on a single wait). It was not merged. The finding stands: as long as hard value puzzles come from a few built hand types, recognising the type gives the answer away.
+
 ## The path to 10
 
 Engineering alone can take the product to about 8. Five dimensions are capped by what only the owner can do: a 10 needs real players on real phones, real purchases and a published app.
@@ -34,8 +40,8 @@ Engineering, in order:
 2. **Fairness:** the N1 family red where it is due, and no honest red when a seat is opened on another device right after a commit request.
 3. **Learning:** value puzzles no short rule answers.
 4. **Rules:** 七對子, 十三么 and the other common variants as table options.
-5. **Engineering:** the four oversized server files split; a faster CI.
-6. **UX:** the two open layout cases, colour-blind tile marks, Simplified Chinese.
+5. **Engineering:** the four oversized server files split (done since, above); a faster CI.
+6. **UX:** the two open layout cases, colour-blind tile marks, and Simplified Chinese if the owner wants it (the app shows English on Simplified-Chinese devices by the owner's choice so far).
 
 Owner, in the order of `docs/OWNER_TODO.md`: the web preview (GitHub Pages), the game server (Fly and Neon), Expo, Apple and Google builds, a run on real phones, store products and a sandbox purchase, counsel and trademark, commissioned audio and a Taiwanese voice, a native zh-TW review, and a beta with real clubs.
 
