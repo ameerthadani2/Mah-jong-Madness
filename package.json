@@ -38,6 +38,14 @@
   },
   "overrides": {
     "picomatch@^2": "^2.3.2",
-    "picomatch@^4": "^4.0.4"
+    "picomatch@^4": "^4.0.4",
+    "react-native": { "ws": "^7.5.14" },
+    "metro": { "ws": "^7.5.14" },
+    "react-devtools-core": { "ws": "^7.5.14" },
+    "@react-native/dev-middleware": { "ws": "^7.5.14" },
+    "cross-spawn@^7": "^7.1.2",
+    "terser@^5": "^5.51.4",
+    "node-forge@^1": "^1.4.4",
+    "@sentry/node": { "minimatch": "^11.0.10" }
   }
 }
