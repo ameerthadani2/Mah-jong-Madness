@@ -155,7 +155,7 @@ describe('the short landscape dock, which never scrolls a button out of view', (
         // As the web build drew it at 568x320 before: 301 px with Pass's English gloss gone (more with it), in either language.
         for (const w of widths) await fireEvent(screen.getByTestId('chi-choices'), 'layout', layout(w));
         const fit = fitChiChoices(240, 3);
-        expect(fit).toMatchObject({ fits: true, tile: 16 });
+        expect(fit).toMatchObject({ fits: true });
         expect(style(screen.getByTestId('chi-choices')).gap).toBe(fit.gap);
         for (const b of buttons()) {
           const { shell, face } = parts(b);
@@ -176,7 +176,7 @@ describe('the short landscape dock, which never scrolls a button out of view', (
       }
     });
 
-    it('keeps the usual sizes where the row fits as drawn, and in a strip that may wrap', async () => {
+    it('keeps the usual sizes where the row fits as drawn, and in a strip that gives no width', async () => {
       await render(dock(THREE, 24, 400));
       await fireEvent.press(screen.getByTestId('claim-chi-open'));
       await fireEvent(screen.getByTestId('chi-choices'), 'layout', layout(301));
@@ -195,6 +195,68 @@ describe('the short landscape dock, which never scrolls a button out of view', (
     expect(within(screen.getByTestId('claim-pass')).getByText('Pass')).toBeOnTheScreen();
     await render(<ActionBar actions={WIN_CHOW} act={() => {}} selected={null} hint={null} view={view(12)} compact />);
     await fireEvent(screen.getByTestId('claim-row'), 'layout', layout(400));
+    expect(within(screen.getByTestId('claim-pass')).getByText('Pass')).toBeOnTheScreen();
+    // Nor when the strip gives its width: a row that wraps fits by wrapping.
+    await render(<ActionBar actions={WIN_CHOW} act={() => {}} selected={null} hint={null} view={view(12)} compact maxWidth={296} />);
+    await fireEvent(screen.getByTestId('claim-row'), 'layout', layout(400));
+    expect(within(screen.getByTestId('claim-pass')).getByText('Pass')).toBeOnTheScreen();
+  });
+});
+
+describe('three 吃 options opened in the portrait strip of a 320 px phone, which cut ‹ at the screen’s edge in English', () => {
+  const layout = (width: number) => ({ nativeEvent: { layout: { x: 0, y: 0, width, height: 50 } } });
+  const THREE: Action[] = [{ type: 'pass' }, chi(16, 20), chi(20, 28), chi(28, 32)];
+  /** The strip at 320x568: the screen less its padding (TableScreen gives the strip's measured width). */
+  const STRIP = 296;
+  const strip = () => <ActionBar actions={THREE} act={() => {}} selected={null} hint={null} view={view(24)} compact maxWidth={STRIP} />;
+  const style = (el: unknown) => StyleSheet.flatten((el as { props: { style: unknown } }).props.style as never) as { minWidth?: number; paddingHorizontal?: number; gap?: number; alignSelf?: string };
+  const shell = (id: string) => style((screen.getByTestId(id).children[0] as unknown as { children: unknown[] }) as unknown);
+  const face = (id: string) => style((screen.getByTestId(id).children[0] as unknown as { children: unknown[] }).children[0]);
+
+  it('keeps the row to its buttons’ width, so it measures how wide they are, not the strip', async () => {
+    await render(strip());
+    await fireEvent.press(screen.getByTestId('claim-chi-open'));
+    expect(style(screen.getByTestId('chi-choices')).alignSelf).toBe('flex-end');
+  });
+
+  it('in English, draws Pass without its gloss, then ‹, Pass and every option to fit, each a 44 pt press', async () => {
+    await render(strip());
+    await fireEvent.press(screen.getByTestId('claim-chi-open'));
+    // As the web build drew it at 320x568: 327 px, ‹ starting 19 px off the screen's left edge.
+    await fireEvent(screen.getByTestId('chi-choices'), 'layout', layout(327));
+    expect(within(screen.getByTestId('claim-pass')).queryByText('Pass')).toBeNull();
+    expect(shell('claim-chi-0').minWidth).toBe(52);
+    // Still wider than the strip without the gloss: drawn to fit.
+    await fireEvent(screen.getByTestId('chi-choices'), 'layout', layout(301));
+    const fit = fitChiChoices(STRIP, 3);
+    expect(fit).toMatchObject({ pad: 4, width: 245, fits: true });
+    for (const id of ['claim-chi-back', 'claim-pass', 'claim-chi-0', 'claim-chi-1', 'claim-chi-2']) {
+      expect(shell(id).minWidth).toBe(MIN_TOUCH);
+      expect(face(id).paddingHorizontal).toBe(fit.pad);
+    }
+    expect(style(screen.getByTestId('chi-choices')).gap).toBe(fit.gap);
+  });
+
+  it('in Chinese, where there is no gloss to drop, draws the row to fit straight away', async () => {
+    setLocalePreference('zh-TW');
+    const { unmount } = await render(strip());
+    try {
+      await fireEvent.press(screen.getByTestId('claim-chi-open'));
+      // As the web build drew it at 320x568: 301 px, ‹ in the strip's padding.
+      await fireEvent(screen.getByTestId('chi-choices'), 'layout', layout(301));
+      expect(shell('claim-chi-0').minWidth).toBe(MIN_TOUCH);
+      expect(face('claim-chi-0').paddingHorizontal).toBe(fitChiChoices(STRIP, 3).pad);
+    } finally {
+      await unmount();
+      setLocalePreference('auto');
+    }
+  });
+
+  it('keeps the row as drawn in a strip wide enough for it (a 360 px phone’s, 336 px)', async () => {
+    await render(<ActionBar actions={THREE} act={() => {}} selected={null} hint={null} view={view(24)} compact maxWidth={336} />);
+    await fireEvent.press(screen.getByTestId('claim-chi-open'));
+    await fireEvent(screen.getByTestId('chi-choices'), 'layout', layout(327));
+    expect(shell('claim-chi-0').minWidth).toBe(52);
     expect(within(screen.getByTestId('claim-pass')).getByText('Pass')).toBeOnTheScreen();
   });
 

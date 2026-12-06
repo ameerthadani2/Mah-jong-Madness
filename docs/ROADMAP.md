@@ -20,7 +20,7 @@ The programme that takes the app from the audited 3.7/10 (`docs/ASSESSMENT.md`) 
 
 ## Phase 5 — audio and feel (done; recorded voice calls are still to be supplied)
 - Tile sounds and voiced calls, win celebration, tile motion, landscape and portrait layout fixes, accessibility labels and 44 pt targets, `TableScreen` split into parts.
-- Colour-blind marks (Settings → Display, after an audit of the tile faces under simulated colour blindness: `docs/DESIGN.md`), and the two open layout cases: the across seat's button is a 44 px press on the web before it discards, and three chow options fit the 568x320 dock.
+- Colour-blind marks (Settings → Display, after an audit of the tile faces under simulated colour blindness: `docs/DESIGN.md`), and the two open layout cases: the across seat's button is a 44 px press on the web before it discards, and three chow options fit the 568x320 dock and the 320x568 portrait strip.
 
 ## Phase 6 — observability and push (done; each service switches on with its key)
 - Crash reporting, product analytics, push notifications for club tables and waiting seats, minimum-build gate, health metrics.

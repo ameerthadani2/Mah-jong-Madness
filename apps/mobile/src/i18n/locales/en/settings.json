@@ -119,10 +119,11 @@
     "sample": "Sample: the 一萬 to 九萬 run, then 東 南 西 北.",
     "osFloor": "Your device text size (%{pct}%) is always the minimum.",
     "marks": "Colour-blind marks",
-    "marksHelp": "Adds a shape or a letter wherever colour alone tells tiles apart: each flower's number in a ring for the seasons or in a square for the plants, R, G and W on the Red, Green and White Dragons, and a tick or a cross on a tile ringed right or wrong.",
+    "marksHelp": "Adds a shape or a letter wherever colour alone tells tiles apart: each flower's number in a ring for the seasons or in a square for the plants, R and G on the Red and Green Dragons, and a tick or a cross on a right or a wrong tile.",
     "gallery": {
-      "every": "Every tile, at each size the app draws",
-      "rings": "Rings: right, wrong, newest or winning tile, selected",
+      "every": "Every tile, at the sizes the app draws, 12 to 50 px",
+      "turned": "Claimed tiles, turned in a meld",
+      "rings": "Rings: right, wrong, newest or winning tile, selected, then a right and a wrong pick",
       "looks": "Every table look",
       "backs": "Every tile back"
     }

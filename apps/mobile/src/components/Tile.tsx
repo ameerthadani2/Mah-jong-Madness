@@ -352,9 +352,11 @@ function artFor(kind: Kind, bare = false): React.ReactElement {
 /**
  * A colour-blind mark (tileMarks.ts) in the face's top-left corner, drawn in pixels rather than face units so it keeps
  * its size on the smallest tiles: the seasons' number white in a filled ink ring, the plants' number and the dragons'
- * letter ink in an open square on ivory. Opaque, so it reads the same over any art and on every table look.
+ * letter ink in an open square on ivory. Opaque, so it reads the same over any art and on every table look. `upright`:
+ * the tile is drawn turned a quarter clockwise (a claimed tile in a meld), so the mark is turned back about its centre
+ * and its digit or letter stays upright.
  */
-function faceMark(mark: TileMark, w: number, sw: number): React.ReactElement {
+function faceMark(mark: TileMark, w: number, sw: number, upright = false): React.ReactElement {
   const b = markSize(w);
   const inset = Math.max(1, w * 0.05);
   const x = sw + inset;
@@ -363,7 +365,7 @@ function faceMark(mark: TileMark, w: number, sw: number): React.ReactElement {
   const font = b * 0.8;
   const ring = mark.type === 'flower' && mark.set === 'seasons';
   return (
-    <G testID={`mark-${mark.type === 'flower' ? mark.set : 'dragon'}`}>
+    <G testID={`mark-${mark.type === 'flower' ? mark.set : 'dragon'}`} transform={upright ? `rotate(-90 ${x + c} ${y + c})` : undefined}>
       {ring ? (
         <Circle cx={x + c} cy={y + c} r={c} fill={INK} stroke={IVORY} strokeWidth={1} />
       ) : (
@@ -466,7 +468,7 @@ function backMotif(back: TileBackDesign): React.ReactNode {
   }
 }
 
-function TileSvg({ w, h, kind, faceDown, theme, back, mark }: { w: number; h: number; kind?: Kind; faceDown?: boolean; theme: TableTheme; back?: TileBackDesign | null; mark?: TileMark | null }) {
+function TileSvg({ w, h, kind, faceDown, theme, back, mark, rotated }: { w: number; h: number; kind?: Kind; faceDown?: boolean; theme: TableTheme; back?: TileBackDesign | null; mark?: TileMark | null; /** Drawn turned a quarter (Tile `rotated`): the mark is turned back upright. */ rotated?: boolean }) {
   const sw = w < 26 ? 1.3 : w < 36 ? 1.7 : 2.2;
   const depth = Math.max(2.5, Math.round(h * 0.085));
   const r = w * 0.17;
@@ -513,7 +515,7 @@ function TileSvg({ w, h, kind, faceDown, theme, back, mark }: { w: number; h: nu
               {artFor(kind, !!mark)}
               {w >= 26 && suitMark(kind)}
             </G>
-            {mark && faceMark(mark, w, sw)}
+            {mark && faceMark(mark, w, sw, rotated)}
           </>
         )
       )}
@@ -531,17 +533,19 @@ const RING: Record<'good' | 'bad' | 'wait' | 'selected', string> = { good: '#35D
 
 /**
  * A ring's colour-blind mark (tileMarks.ts): a tick or a cross in ink on the ring's colour, in an ink circle at the
- * tile's bottom right, over its ring.
+ * tile's bottom right, over its ring. Hidden from screen readers on every platform (the web reads `aria-hidden`): the
+ * tile's name is what they hear. `upright`: on a tile drawn turned a quarter clockwise, the tick is turned back.
  */
-function RingBadge({ mark, w }: { mark: RingMark; w: number }) {
+function RingBadge({ mark, w, upright }: { mark: RingMark; w: number; upright?: boolean }) {
   const b = markSize(w);
   const p = b * 0.28;
   return (
-    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.ringMark, { width: b, height: b, right: -Math.round(b * 0.35), bottom: -Math.round(b * 0.35) }]} testID={`${mark}-mark`}>
+    <View pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.ringMark, { width: b, height: b, right: -Math.round(b * 0.35), bottom: -Math.round(b * 0.35) }]} testID={`${mark}-mark`}>
       <Svg width={b} height={b}>
         <Circle cx={b / 2} cy={b / 2} r={b / 2 - 0.75} fill={mark === 'tick' ? RING.good : RING.bad} stroke={INK} strokeWidth={1.5} />
         <Path
           d={mark === 'tick' ? `M${p} ${b * 0.52} L${b * 0.43} ${b - p * 1.05} L${b - p} ${p * 1.1}` : `M${p} ${p} L${b - p} ${b - p} M${b - p} ${p} L${p} ${b - p}`}
+          transform={upright ? `rotate(-90 ${b / 2} ${b / 2})` : undefined}
           stroke={INK}
           strokeWidth={Math.max(1.6, b * 0.15)}
           strokeLinecap="round"
@@ -564,15 +568,16 @@ export const Tile = React.memo(function Tile({ tile, kind, size = 'md', faceDown
   // Every tile drawn has a name in the UI language: ponds, melds and the win reveal are read out, not only the hand.
   const { t, locale } = useT();
   const spoken = accessibilityLabel ?? (faceDown ? t('table.a11y.tileBack') : k !== undefined ? tileLabel(k, locale) : undefined);
-  // Colour-blind marks (Settings → Display): drawn over the face and the ring, never read out (the tile's name is).
+  // Colour-blind marks (Settings → Display): drawn over the face and the ring, never read out (the tile's name is). A
+  // verdict (right or wrong) is marked on the player's own pick too, though a selected tile's ring is gold.
   const { colourMarks } = useDisplayScale();
   const mark = colourMarks && !faceDown && k !== undefined ? tileMark(k, locale) : null;
-  const ringBadge = colourMarks && !selected ? ringMark(highlight) : null;
+  const ringBadge = colourMarks ? ringMark(highlight) : null;
   const face = (
     <View style={[styles.shadow, { width: w, height: h, borderRadius: r }]}>
-      <TileSvg w={w} h={h} kind={faceDown ? undefined : k} faceDown={faceDown} theme={theme} back={back} mark={mark} />
+      <TileSvg w={w} h={h} kind={faceDown ? undefined : k} faceDown={faceDown} theme={theme} back={back} mark={mark} rotated={rotated} />
       {ring && <View pointerEvents="none" style={[styles.ring, { borderColor: ring, borderRadius: r + 3, borderWidth: w < 26 ? 2 : 3 }]} />}
-      {ringBadge && <RingBadge mark={ringBadge} w={w} />}
+      {ringBadge && <RingBadge mark={ringBadge} w={w} upright={rotated} />}
     </View>
   );
   const body = (

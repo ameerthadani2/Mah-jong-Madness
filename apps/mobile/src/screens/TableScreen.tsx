@@ -28,7 +28,7 @@ import { Felt, type PlateProps } from '../components/table/Felt';
 import { HandRail } from '../components/table/HandRail';
 import { CoachBar, CoachSheet } from '../components/table/CoachPanel';
 import { DiscardsSheet } from '../components/table/DiscardsSheet';
-import { ACTION_STRIP_H, COACH_OVER_RAIL, COMPACT_NARROW_DOCK, coachBarLines, pinnedCoachFace, portraitCoachStatus, slopFor, tableLayout } from '../components/table/layout';
+import { ACTION_STRIP_H, ACTION_STRIP_PAD, COACH_OVER_RAIL, COMPACT_NARROW_DOCK, coachBarLines, pinnedCoachFace, portraitCoachStatus, slopFor, tableLayout } from '../components/table/layout';
 import { fitHand } from '../display/tableFit';
 import { useDisplayScale } from '../display/DisplayScale';
 import { SCALE_STEPS, TILE_SCALES } from '../display/scale';
@@ -149,6 +149,8 @@ export function TableScreen() {
   }, [smallerNotice]);
   // Landscape at Normal tiles: where my plate column starts over the felt's corner (HandRail), so the left seat ends above it.
   const [plateTop, setPlateTop] = useState<number | null>(null);
+  // Portrait: the action strip's width inside its padding (measured).
+  const [stripW, setStripW] = useState(0);
   // The red exit icon asks first (components/table/exit.ts): only "Abandon table" forgets the table.
   const [leaveAsk, setLeaveAsk] = useState(false);
   // Android's Back key asks the same question (src/logic/back.ts); once the match is over there is nothing to keep.
@@ -573,8 +575,9 @@ export function TableScreen() {
           </View>
         )}
         {L.actions === 'strip' && (
-          <View style={styles.actionStrip} testID="action-strip">
-            {actionBar}
+          // Its width inside its padding, which the 吃 choices are drawn to fit (ActionBar `maxWidth`).
+          <View style={styles.actionStrip} testID="action-strip" onLayout={(e) => setStripW(Math.floor(e.nativeEvent.layout.width) - 2 * ACTION_STRIP_PAD)}>
+            {stripW > 0 ? React.cloneElement(actionBar, { maxWidth: stripW }) : actionBar}
           </View>
         )}
 
@@ -730,7 +733,7 @@ const SQUEEZE_STEP = 0.25;
 const styles = StyleSheet.create({
   root: { flex: 1 },
   // Grows with its buttons (several 吃 options and 胡 wrap into more rows) so none runs under the hand rail.
-  actionStrip: { minHeight: ACTION_STRIP_H, justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 4 },
+  actionStrip: { minHeight: ACTION_STRIP_H, justifyContent: 'center', paddingHorizontal: ACTION_STRIP_PAD, paddingVertical: 4 },
   // Drawn over the felt's wooden rail (the felt keeps 18 px of frame under its last row), so it costs the felt about half its height.
   portraitCoach: { marginTop: -COACH_OVER_RAIL, marginHorizontal: 14, zIndex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },

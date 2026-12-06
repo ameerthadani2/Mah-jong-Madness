@@ -1,14 +1,15 @@
 /**
  * Where the claim and discard buttons go at the rendered table (an offline table with three bots, src/test/botTable.tsx),
  * so they never cover my pond: on a short landscape phone a row of their own under it, as tall as the buttons; on a tablet
- * floating just above my pond, as high as it is tall; in portrait a strip under the felt that grows with its buttons.
+ * floating just above my pond, as high as it is tall; in portrait a strip under the felt that grows with its buttons and
+ * gives them its width.
  * (The heights are layout.ts's: layout.test.ts checks them.) Jest has no layout engine, so the felt's measurements are
  * reported to it as a device's onLayout would.
  */
 import { describe, expect, it, jest } from '@jest/globals';
 import { StyleSheet } from 'react-native';
 import { fireEvent, screen, within } from '@testing-library/react-native';
-import { ACTION_STRIP_H, COMPACT_DOCK_H, TAP_HINT_DOCK_H } from '../components/table/layout';
+import { ACTION_STRIP_H, ACTION_STRIP_PAD, COMPACT_DOCK_H, MIN_TOUCH, TAP_HINT_DOCK_H } from '../components/table/layout';
 import { botTable, myDiscardTurn } from '../test/botTable';
 
 jest.setTimeout(60_000);
@@ -69,5 +70,24 @@ describe('the claim and discard buttons', () => {
     expect(style(strip).height).toBeUndefined();
     expect(style(strip).maxHeight).toBeUndefined();
     expect(within(screen.getByTestId('felt-portrait')).queryByTestId('action-strip')).toBeNull();
+  });
+
+  it('in portrait, give the buttons the strip’s width inside its padding, which the 吃 choices are drawn to fit', async () => {
+    // A deal that offers me a chow two ways early on (found by playing seeds 1 to 9 the same way).
+    t.reseed(1);
+    t.start();
+    await t.render({ width: 320, height: 568 });
+    const chows = await t.playUntil((a) => a.filter((x) => x.type === 'chi').length >= 2);
+    expect(chows.filter((x) => x.type === 'chi').length).toBeGreaterThanOrEqual(2);
+    const strip = screen.getByTestId('action-strip');
+    expect(style(strip).paddingHorizontal).toBe(ACTION_STRIP_PAD);
+    await fireEvent(strip, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 320, height: ACTION_STRIP_H } } });
+    await fireEvent.press(within(strip).getByTestId('claim-chi-open'));
+    // Wider than the strip's 296 px as drawn (in English, Pass first gives up its gloss): drawn to fit, ‹ a 44 pt press.
+    const back = () => StyleSheet.flatten((screen.getByTestId('claim-chi-back').children[0] as unknown as { props: { style: unknown } }).props.style as never) as { minWidth?: number };
+    expect(back().minWidth).toBe(52);
+    await fireEvent(screen.getByTestId('chi-choices'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 330, height: 50 } } });
+    await fireEvent(screen.getByTestId('chi-choices'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 50 } } });
+    expect(back().minWidth).toBe(MIN_TOUCH);
   });
 });

@@ -1,19 +1,28 @@
 /**
  * Colour-vision audit of the tile faces: serves a web export, opens the tile gallery (#tiles, screens/TileGallery.tsx)
- * at one CSS pixel to the device pixel, and runs every tile through the standard colour-vision-deficiency simulations
- * (Machado, Oliveira and Fernandes 2009 at full severity, for protanopia, deuteranopia and tritanopia, and greyscale by
- * luminance), then measures how far apart every two tiles of one size still are.
+ * at one CSS pixel to the device pixel, on every table look in turn (#tiles&theme=<id>), and runs every tile through the
+ * standard colour-vision-deficiency simulations (Machado, Oliveira and Fernandes 2009 at full severity, for protanopia,
+ * deuteranopia and tritanopia, and greyscale by luminance), then measures how far apart every two tiles of one size
+ * still are, at every size the gallery draws (12 to 50 px).
  *
  *   CI=1 npx expo export --platform web --output-dir dist-e2e   (from apps/mobile)
- *   node e2e/colour-audit.cjs dist-e2e [out-dir] [marks]          (marks: 0, the default, or 1 for the marks on)
+ *   node e2e/colour-audit.cjs dist-e2e [out-dir] [marks]          (marks: 0, the default, or 1 to judge the marks too)
  *
- * Two tiles are told apart by colour alone at a size when, in a simulation, they are closer than the closest two tiles
- * of one suit are in full colour (the floor: two tiles the eye tells apart by shape alone), while in full colour they
- * are at least a quarter further apart than the floor. Writes report.json and report.txt (the pairs found, per size and
- * simulation, and the colours with a meaning of their own, the rings and claim buttons among them, as each simulation
- * sees them), each simulation of the page as gallery-<sim>.png, and side-by-side sheets of the 20 px tiles, the rings
- * and the table looks. Exits non-zero when, with the marks on, two tiles of any size are still told apart by colour
- * alone, or when the page throws.
+ * THEMES=classic,jade (say) audits a subset of the looks.
+ *
+ * Two tiles are told apart by colour alone at a size, with the marks off, when in a simulation they are closer than the
+ * closest two tiles of one suit are in full colour (the floor: two tiles the eye tells apart by shape alone; each the
+ * mean ΔE over the tile), while in full colour they are at least a quarter further apart than the floor. With `marks`
+ * 1 the gallery is drawn again with the marks on, and each such pair must be told apart by its marks there: both tiles
+ * carry one, and in that simulation they differ inside the mark's box at least as much, pixel for pixel, as the closest
+ * two tiles of one suit differ over the whole tile (the floor again). Each look and size is judged on its own.
+ *
+ * Writes report.json and report.txt (per look and size: the floor, the pairs colour alone tells apart and, with marks
+ * 1, how far apart their marks are; and the colours with a meaning of their own, the rings and claim buttons among
+ * them, as each simulation sees them). For the first look it also writes each simulation of the page as
+ * gallery-<sim>.png, and side-by-side sheets of the 20 and 12 px tiles, the turned tiles, the rings and the table looks
+ * (with the marks on, for marks 1). Exits non-zero when, with marks 1, two tiles of any size on any look are told apart
+ * by colour alone and not by their marks, or when the page throws.
  */
 const http = require('http');
 const fs = require('fs');
@@ -101,16 +110,6 @@ function simulatePng(png, sim) {
   return outPng;
 }
 
-/** The Lab pixels of a box of a PNG. */
-function labCrop(png, box) {
-  const px = [];
-  for (let y = box.y; y < box.y + box.h; y++)
-    for (let x = box.x; x < box.x + box.w; x++) {
-      const i = (y * png.width + x) * 4;
-      px.push(lab([png.data[i], png.data[i + 1], png.data[i + 2]]));
-    }
-  return px;
-}
 const meanDelta = (a, b) => {
   let s = 0;
   for (let i = 0; i < a.length; i++) s += deltaE(a[i], b[i]);
@@ -122,40 +121,61 @@ const NAMES = { C: 'Red Dragon 中', F: 'Green Dragon 發', B: 'White Dragon 白
 const name = (c) => NAMES[c] || c;
 const suitOf = (c) => (/^\d[mps]$/.test(c) ? c[1] : null);
 
-(async () => {
-  await new Promise((r) => server.listen(0, r));
-  const port = server.address().port;
-  const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1100, height: 900 }, deviceScaleFactor: 1 });
-  const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`http://localhost:${port}/#tiles${marks ? '&marks=1' : ''}`);
+/** One look of the gallery: its screenshot and the box of every tile, ring and mark. */
+async function capture(page, port, theme, on) {
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.goto(`http://localhost:${port}/#tiles${on ? '&marks=1' : ''}&theme=${theme}`);
+  await page.reload();
   await page.waitForSelector('[data-testid="cell-50-f8"]', { timeout: 30000 });
   // The gallery scrolls inside its own box: a window as tall as all of it shows every tile in one screenshot.
   const tall = await page.$eval('[data-testid="tile-gallery"]', (e) => e.scrollHeight);
   await page.setViewportSize({ width: 1100, height: tall + 20 });
-  await page.waitForTimeout(1500);
-  const boxes = await page.$$eval('[data-testid^="cell-"] [data-testid^="tile-"], [data-testid^="ring-"]', (els) =>
+  await page.waitForTimeout(1200);
+  const boxes = await page.$$eval('[data-testid^="cell-"] [data-testid^="tile-"]', (els) =>
     els.map((e) => {
       const r = e.getBoundingClientRect();
-      const id = e.dataset.testid.startsWith('ring-') ? e.dataset.testid : e.parentElement.dataset.testid;
-      return { id, x: Math.round(r.x + scrollX), y: Math.round(r.y + scrollY), w: Math.round(r.width), h: Math.round(r.height) };
+      const mark = e.querySelector('[data-testid^="mark-"]');
+      const m = mark && mark.getBoundingClientRect();
+      return {
+        id: e.parentElement.dataset.testid,
+        x: Math.round(r.x + scrollX),
+        y: Math.round(r.y + scrollY),
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+        // The mark's box, from the tile's top left.
+        mark: m && { x: Math.floor(m.left - r.left), y: Math.floor(m.top - r.top), r: Math.ceil(m.right - r.left), b: Math.ceil(m.bottom - r.top) },
+      };
     }),
   );
+  const sizes = await page.$$eval('[data-testid^="gallery-size-"]', (els) => els.map((e) => Number(e.dataset.testid.slice('gallery-size-'.length))));
   const shot = PNG.sync.read(await page.screenshot({ fullPage: true }));
-  const sims = Object.fromEntries(SIMS.map((s) => [s, s === 'normal' ? shot : simulatePng(shot, s)]));
-  for (const s of SIMS) fs.writeFileSync(path.join(out, `gallery-${s}.png`), PNG.sync.write(sims[s]));
-  // The ponds' and melds' size, the rings and the table looks, each simulation side by side, magnified three times.
-  const section = async (sel) =>
-    page.$$eval(sel, (els) => {
-      const rs = els.map((e) => e.getBoundingClientRect());
-      const x = Math.min(...rs.map((r) => r.left)) - 6;
-      const y = Math.min(...rs.map((r) => r.top)) - 6;
-      return { x: Math.max(0, Math.round(x + scrollX)), y: Math.max(0, Math.round(y + scrollY)), w: Math.round(Math.max(...rs.map((r) => r.right)) - x + 6), h: Math.round(Math.max(...rs.map((r) => r.bottom)) - y + 6) };
-    });
-  for (const [label, sel] of [['tiles-20', '[data-testid^="cell-20-"]'], ['rings', '[data-testid^="ring-"]'], ['looks', '[data-testid^="look-"]']]) {
-    const box = await section(sel);
-    const zoom = label === 'looks' ? 1 : 3;
+  return { boxes, sizes, shot };
+}
+
+/** Lab pixels of a box of a PNG as a simulation sees it (each colour simulated once). */
+function simCrop(png, box, sim, cache) {
+  const px = [];
+  for (let y = box.y; y < box.y + box.h; y++)
+    for (let x = box.x; x < box.x + box.w; x++) {
+      const i = (y * png.width + x) * 4;
+      const key = (png.data[i] << 16) | (png.data[i + 1] << 8) | png.data[i + 2];
+      let v = cache.get(key);
+      if (!v) cache.set(key, (v = lab(simulate([png.data[i], png.data[i + 1], png.data[i + 2]], sim))));
+      px.push(v);
+    }
+  return px;
+}
+
+/** A sub-box of a crop `cw` wide: its pixels. */
+function sub(px, cw, box) {
+  const out = [];
+  for (let y = box.y; y < box.b; y++) for (let x = box.x; x < box.r; x++) out.push(px[y * cw + x]);
+  return out;
+}
+
+/** The side-by-side sheets of one look: each simulation under the other, magnified. */
+function sheets(shot, sims, sections) {
+  for (const [label, box, zoom] of sections) {
     const sheet = new PNG({ width: box.w * zoom, height: (box.h + 4) * SIMS.length * zoom });
     SIMS.forEach((s, k) => {
       const src = sims[s];
@@ -174,34 +194,99 @@ const suitOf = (c) => (/^\d[mps]$/.test(c) ? c[1] : null);
     });
     fs.writeFileSync(path.join(out, `${label}-${SIMS.join('-')}.png`), PNG.sync.write(sheet));
   }
+}
 
-  const sizes = [16, 20, 28, 40, 50];
-  const report = { marks, sizes: {}, colours: {}, errors };
-  const lines = [`Colour-vision audit of the tile faces, marks ${marks ? 'on' : 'off'} (${new Date().toISOString().slice(0, 10)})`, ''];
-  for (const w of sizes) {
-    const cell = Object.fromEntries(boxes.filter((b) => b.id.startsWith(`cell-${w}-`)).map((b) => [b.id.slice(`cell-${w}-`.length), b]));
-    const crops = Object.fromEntries(SIMS.map((s) => [s, Object.fromEntries(CODES.map((c) => [c, labCrop(sims[s], { ...cell[c], w: cell.f1.w, h: cell.f1.h })]))]));
-    const pairs = [];
-    for (let i = 0; i < CODES.length; i++)
-      for (let j = i + 1; j < CODES.length; j++) {
-        const [a, b] = [CODES[i], CODES[j]];
-        const d = Object.fromEntries(SIMS.map((s) => [s, meanDelta(crops[s][a], crops[s][b])]));
-        pairs.push({ a, b, d });
+(async () => {
+  await new Promise((r) => server.listen(0, r));
+  const port = server.address().port;
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1100, height: 900 }, deviceScaleFactor: 1 });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`http://localhost:${port}/#tiles`);
+  await page.waitForSelector('[data-testid="cell-50-f8"]', { timeout: 30000 });
+  const allThemes = await page.$$eval('[data-testid^="look-"]', (els) => els.map((e) => e.dataset.testid.slice('look-'.length)));
+  const wanted = (process.env.THEMES || '').split(',').filter(Boolean);
+  const themes = wanted.length ? allThemes.filter((t) => wanted.includes(t)) : allThemes;
+
+  const report = { marks, looks: {}, colours: {}, errors };
+  const lines = [`Colour-vision audit of the tile faces, ${marks ? 'with the marks judged' : 'marks off'}, ${themes.length} table looks (${new Date().toISOString().slice(0, 10)})`, ''];
+  const left = [];
+  for (const [n, theme] of themes.entries()) {
+    const off = await capture(page, port, theme, false);
+    const on = marks ? await capture(page, port, theme, true) : null;
+    if (n === 0) {
+      // The pictures, for the first look (with the marks on, for marks 1): each simulation of the page, and the sheets.
+      const shot = (on || off).shot;
+      const sims = Object.fromEntries(SIMS.map((s) => [s, s === 'normal' ? shot : simulatePng(shot, s)]));
+      for (const s of SIMS) fs.writeFileSync(path.join(out, `gallery-${s}.png`), PNG.sync.write(sims[s]));
+      const sections = [];
+      for (const [label, sel, zoom] of [['tiles-20', '[data-testid^="cell-20-"]', 3], ['tiles-12', '[data-testid^="cell-12-"]', 4], ['turned', '[data-testid^="turned-"]', 2], ['rings', '[data-testid^="ring-"]', 2], ['looks', '[data-testid^="look-"]', 1]]) {
+        const box = await page.$$eval(sel, (els) => {
+          const rs = els.map((e) => e.getBoundingClientRect());
+          const x = Math.min(...rs.map((r) => r.left)) - 6;
+          const y = Math.min(...rs.map((r) => r.top)) - 6;
+          return { x: Math.max(0, Math.round(x + scrollX)), y: Math.max(0, Math.round(y + scrollY)), w: Math.round(Math.max(...rs.map((r) => r.right)) - x + 6), h: Math.round(Math.max(...rs.map((r) => r.bottom)) - y + 6) };
+        });
+        sections.push([label, box, zoom]);
       }
-    // The closest two tiles of one suit in full colour: the eye tells them apart by shape, so that is the floor.
-    const floor = Math.min(...pairs.filter((p) => suitOf(p.a) && suitOf(p.a) === suitOf(p.b)).map((p) => p.d.normal));
-    const flagged = {};
-    for (const s of SIMS.slice(1)) {
-      flagged[s] = pairs
-        .filter((p) => p.d[s] < floor && p.d.normal >= 1.25 * floor)
-        .sort((x, y) => x.d[s] - y.d[s])
-        .map((p) => ({ pair: `${name(p.a)} / ${name(p.b)}`, normal: +p.d.normal.toFixed(1), sim: +p.d[s].toFixed(1) }));
+      sheets(shot, sims, sections);
     }
-    report.sizes[w] = { floor: +floor.toFixed(1), flagged };
-    lines.push(`${w} px tiles: shape floor ${floor.toFixed(1)} (mean ΔE of the closest two tiles of one suit in full colour)`);
-    for (const s of SIMS.slice(1)) {
-      const f = flagged[s];
-      lines.push(`  ${s}: ${f.length ? f.map((p) => `${p.pair} (${p.normal} → ${p.sim})`).join('; ') : 'none'}`);
+    const caches = Object.fromEntries(SIMS.map((s) => [s, new Map()]));
+    report.looks[theme] = {};
+    lines.push(`== ${theme}`);
+    for (const w of off.sizes) {
+      const cellsOf = (c) => Object.fromEntries(c.boxes.filter((b) => b.id.startsWith(`cell-${w}-`)).map((b) => [b.id.slice(`cell-${w}-`.length), b]));
+      const cell = cellsOf(off);
+      const { w: cw, h: ch } = cell.f1;
+      const cropsOf = (shot, cells) => Object.fromEntries(SIMS.map((s) => [s, Object.fromEntries(CODES.map((c) => [c, simCrop(shot, { ...cells[c], w: cw, h: ch }, s, caches[s])]))]));
+      const crops = cropsOf(off.shot, cell);
+      const pairs = [];
+      for (let i = 0; i < CODES.length; i++)
+        for (let j = i + 1; j < CODES.length; j++) {
+          const [a, b] = [CODES[i], CODES[j]];
+          pairs.push({ a, b, d: Object.fromEntries(SIMS.map((s) => [s, meanDelta(crops[s][a], crops[s][b])])) });
+        }
+      // The closest two tiles of one suit in full colour: the eye tells them apart by shape, so that is the floor.
+      const floorPair = pairs.filter((p) => suitOf(p.a) && suitOf(p.a) === suitOf(p.b)).sort((x, y) => x.d.normal - y.d.normal)[0];
+      const floor = floorPair.d.normal;
+      const flagged = {};
+      for (const s of SIMS.slice(1))
+        flagged[s] = pairs
+          .filter((p) => p.d[s] < floor && p.d.normal >= 1.25 * floor)
+          .sort((x, y) => x.d[s] - y.d[s])
+          .map((p) => ({ a: p.a, b: p.b, pair: `${name(p.a)} / ${name(p.b)}`, normal: +p.d.normal.toFixed(1), sim: +p.d[s].toFixed(1) }));
+      const all = Object.values(flagged).flat();
+      const head = `${w} px: floor ${floor.toFixed(2)} (${name(floorPair.a)} / ${name(floorPair.b)})`;
+      const kinds = [...new Set(all.flatMap((p) => [name(p.a), name(p.b)]))];
+      lines.push(`  ${head}; told apart by colour alone: ${all.length ? `${all.length} pairs, of ${kinds.join(', ')}` : 'none'}`);
+      for (const s of SIMS.slice(1)) if (flagged[s].length) lines.push(`    ${s}: ${flagged[s].map((p) => `${p.pair} (${p.normal} → ${p.sim})`).join('; ')}`);
+      const entry = { floor: +floor.toFixed(2), floorPair: `${name(floorPair.a)} / ${name(floorPair.b)}`, flagged };
+      if (on) {
+        // The same pairs with the marks on, judged inside the mark's box.
+        const cellOn = cellsOf(on);
+        const cropsOn = cropsOf(on.shot, cellOn);
+        let least = null;
+        for (const s of SIMS.slice(1))
+          for (const p of flagged[s]) {
+            const [ma, mb] = [cellOn[p.a].mark, cellOn[p.b].mark];
+            if (!ma || !mb) {
+              p.byMarks = false;
+              p.why = `${ma ? name(p.b) : name(p.a)} carries no mark`;
+            } else {
+              const box = { x: Math.max(0, Math.min(ma.x, mb.x)), y: Math.max(0, Math.min(ma.y, mb.y)), r: Math.min(cw, Math.max(ma.r, mb.r)), b: Math.min(ch, Math.max(ma.b, mb.b)) };
+              p.mark = +meanDelta(sub(cropsOn[s][p.a], cw, box), sub(cropsOn[s][p.b], cw, box)).toFixed(2);
+              p.byMarks = p.mark >= floor;
+              if (!least || p.mark < least.mark) least = { ...p, sim: s, box: `${box.r - box.x}x${box.b - box.y}` };
+            }
+            if (!p.byMarks) left.push(`${theme} ${w} px, ${s}: ${p.pair} (${p.why || `marks ${p.mark} against a floor of ${floor.toFixed(2)}`})`);
+          }
+        entry.leastMarks = least && { pair: least.pair, sim: least.sim, marks: least.mark, times: +(least.mark / floor).toFixed(2) };
+        const told = all.filter((p) => p.byMarks).length;
+        lines.push(`    marks on: ${told} of ${all.length} told apart by their marks${least ? `; the closest, ${least.pair} in ${least.sim}, ${least.mark} in its ${least.box} px box, ${(least.mark / floor).toFixed(2)} × the floor` : ''}`);
+        for (const p of all.filter((x) => !x.byMarks)) lines.push(`    NOT TOLD APART: ${p.pair} (${p.why || `marks ${p.mark}`})`);
+      }
+      report.looks[theme][w] = entry;
     }
     lines.push('');
   }
@@ -225,8 +310,8 @@ const suitOf = (c) => (/^\d[mps]$/.test(c) ? c[1] : null);
   console.log(lines.join('\n'));
   await browser.close();
   server.close();
-  const left = marks ? Object.values(report.sizes).flatMap((s) => Object.values(s.flagged).flat()) : [];
   if (errors.length) console.error('page errors:', errors);
+  if (left.length) console.error(`told apart by colour alone and not by their marks:\n${left.join('\n')}`);
   process.exit(errors.length || left.length ? 1 : 0);
 })().catch((e) => {
   console.error('AUDIT FAIL', e.message);

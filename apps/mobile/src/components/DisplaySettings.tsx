@@ -1,7 +1,9 @@
 /**
  * Settings → Display: tile size and text size, each Normal / Large / Extra large (src/display), and the colour-blind
  * marks (components/tileMarks.ts), off until the player turns them on. The choice is saved under its own storage key and
- * shows straight away in the preview rows.
+ * shows straight away in the preview rows. The previews are pictures of what the switches change, hidden from screen
+ * readers on every platform: the native props for iOS and Android, `aria-hidden` for the web (react-native-web reads
+ * only that).
  */
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -13,7 +15,7 @@ import { Tile, scaledTile } from './Tile';
 import { Card, Chip, H2, P, Row, Toggle } from './Ui';
 
 const PREVIEW = [0, 9, 18, 27, 31] as const;
-/** What the marks change: a plant and a season of one number, two dragons, and a tile ringed right and one ringed wrong. */
+/** What the marks change: a plant and a season of one number, the red and green dragons, and a tile ringed right and one ringed wrong. */
 const MARKS_PREVIEW = [
   { kind: KIND_FLOWER },
   { kind: KIND_FLOWER + 4 },
@@ -36,7 +38,7 @@ export function DisplaySettings() {
             <Chip key={s} label={t(`settings.display.${SCALE_STEPS[i]}`)} selected={d.tileScale === s} onPress={() => d.setTileScale(s)} />
           ))}
         </Row>
-        <View style={styles.preview} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <View style={styles.preview} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" testID="tiles-preview">
           {PREVIEW.map((k) => (
             <Tile key={k} kind={k} size={scaledTile('sm', d.tileScale)} />
           ))}
@@ -56,7 +58,7 @@ export function DisplaySettings() {
       </View>
       <View style={styles.item}>
         <Toggle label={t('settings.display.marks')} value={d.colourMarks} onChange={d.setColourMarks} />
-        <View style={styles.preview} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" testID="marks-preview">
+        <View style={styles.preview} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" testID="marks-preview">
           {MARKS_PREVIEW.map((p) => (
             <View key={p.kind} style={styles.marksTile}>
               <Tile kind={p.kind} size={scaledTile('sm', d.tileScale)} highlight={'highlight' in p ? p.highlight : undefined} />

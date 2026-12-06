@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { calloutMs, RESULT_HOLD_MS, rollUp, rollUpMs, slideFrom } from './feel';
-import { ACTION_DOCK_H, CENTRE_KEEP, CHI_FIT_GAP, CHI_FIT_MIN_TILE, CLAIM_BORDER, COACH_PANEL_MAX, coachBarLines, compactCompassSize, dockHeight, fitChiChoices, fitTile, handLayout, landscapeWallSize, matchOverLayout, MIN_TOUCH, pinnedCoachFace, portraitCoachStatus, resultLayout, seatPressPad, slopFor, tableLayout, TAP_HINT_DOCK_H } from './layout';
+import { ACTION_DOCK_H, CENTRE_KEEP, CHI_FIT_GAP, CHI_FIT_TILE, CLAIM_BORDER, COACH_PANEL_MAX, coachBarLines, compactCompassSize, dockHeight, fitChiChoices, fitTile, handLayout, landscapeWallSize, matchOverLayout, MIN_TOUCH, pinnedCoachFace, portraitCoachStatus, resultLayout, seatPressPad, slopFor, tableLayout, TAP_HINT_DOCK_H } from './layout';
 
 describe('tableLayout', () => {
   it('docks the claim buttons over the centre column in landscape, never over a side pond', () => {
@@ -196,29 +196,38 @@ describe('touch targets', () => {
   });
 });
 
-describe('the 吃 choices in the short landscape dock', () => {
+describe('the 吃 choices in a phone\'s claim row', () => {
   /** The dock at 568x320: the centre column (layout.ts centerW, 252 px) less its padding, as measured on the web build. */
   const DOCK = 240;
-  const option = (f: { tile: number; pad: number }) => Math.max(MIN_TOUCH, 2 * CLAIM_BORDER + 2 * f.pad + 2 * f.tile + 1);
+  /** The portrait strip at 320x568: the screen less the strip's padding (12 px each side), as measured on the web build. */
+  const STRIP = 296;
+  const option = (f: { pad: number }) => Math.max(MIN_TOUCH, 2 * CLAIM_BORDER + 2 * f.pad + 2 * CHI_FIT_TILE + 1);
 
   it('fits ‹, Pass and three options in the 240 px dock, each a 44 pt press, keeping the tiles at 16 px', () => {
     expect(tableLayout(568, 320).centerW).toBe(252);
     const fit = fitChiChoices(DOCK, 3);
-    expect(fit).toMatchObject({ tile: 16, pad: 3, gap: CHI_FIT_GAP, width: 239, fits: true });
+    expect(fit).toMatchObject({ pad: 3, gap: CHI_FIT_GAP, width: 239, fits: true });
+    expect(CHI_FIT_TILE).toBe(16);
     expect(option(fit)).toBeGreaterThanOrEqual(MIN_TOUCH);
     expect(fit.width).toBe(2 * MIN_TOUCH + 3 * option(fit) + 4 * CHI_FIT_GAP);
     expect(fit.width).toBeLessThanOrEqual(DOCK);
   });
 
-  it('keeps more padding where the row has the room (two options), and shrinks the tiles before giving up', () => {
-    expect(fitChiChoices(DOCK, 2)).toMatchObject({ tile: 16, pad: 4, fits: true });
-    // A dock a little narrower than any phone's: the tiles shrink, the presses stay 44 pt.
-    const narrow = fitChiChoices(236, 3);
-    expect(narrow.fits).toBe(true);
-    expect(option(narrow)).toBe(MIN_TOUCH);
-    // Narrower than five 44 pt presses: the least the row can be, and it says it does not fit (the dock then scrolls).
-    const none = fitChiChoices(200, 3);
-    expect(none).toMatchObject({ tile: CHI_FIT_MIN_TILE, pad: 2, fits: false });
+  it('fits them in the 296 px portrait strip with the most padding', () => {
+    expect(fitChiChoices(STRIP, 3)).toMatchObject({ pad: 4, width: 245, fits: true });
+  });
+
+  it('keeps more padding where the row has the room (two options); the padding is all that gives', () => {
+    expect(fitChiChoices(DOCK, 2)).toMatchObject({ pad: 4, fits: true });
+    // Five 44 pt presses and their gaps: the least padding, and every option still a 44 pt press.
+    const least = fitChiChoices(236, 3);
+    expect(least).toMatchObject({ pad: 2, width: 236, fits: true });
+    expect(option(least)).toBe(MIN_TOUCH);
+    // At 2 px of padding an option is under 44 px of its own, so a MIN_TOUCH press holds it whatever its tiles: smaller
+    // tiles would make no row narrower.
+    expect(2 * CLAIM_BORDER + 2 * 2 + 2 * CHI_FIT_TILE + 1).toBeLessThan(MIN_TOUCH);
+    // Narrower than that: the least the row can be, and it says it does not fit (the dock then scrolls).
+    for (const w of [235, 200]) expect(fitChiChoices(w, 3)).toMatchObject({ pad: 2, width: 236, fits: false });
   });
 });
 

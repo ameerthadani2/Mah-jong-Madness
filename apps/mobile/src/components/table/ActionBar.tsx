@@ -5,7 +5,9 @@
  * choices are one 吃 button that opens them, with ‹ back to the other claims and Pass beside them (the coach's advice is
  * then still a button on screen when it says Pass). The short landscape dock, which does not wrap, also gives its width
  * (`maxWidth`): a row wider than that is drawn tighter, a step at a time, until it fits (`TIGHT` below), so no button, and
- * least of all Win, is ever cut at its edge, and the 吃 choices are drawn to fit it (layout.ts fitChiChoices).
+ * least of all Win, is ever cut at its edge, and the 吃 choices are drawn to fit it (layout.ts fitChiChoices). The
+ * portrait strip gives its width too: its row wraps, but the 吃 choices are one row there as well, drawn to fit it the
+ * same way.
  */
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
@@ -16,7 +18,7 @@ import { useT, type Locale } from '../../i18n';
 import { Tile } from '../Tile';
 import { StrokeText, type ButtonKind } from '../Ui';
 import { Icon } from '../Icons';
-import { fitChiChoices, MIN_TOUCH, slopFor, type ChiFit } from './layout';
+import { CHI_FIT_TILE, fitChiChoices, MIN_TOUCH, slopFor, type ChiFit } from './layout';
 import { tileLabel } from './tileLabel';
 
 /** Spoken name of a tile for screen readers, in the UI language. */
@@ -29,7 +31,7 @@ export function tileName(tile: TileId, locale: Locale): string {
  * Chunky claim button: a big CJK verb plus the tiles it would take. In English the verb carries a small gloss
  * before it ("Pong 碰"); the zh-TW gloss is empty.
  */
-function ClaimButton({ label, gloss, a11y, tiles, kind, onPress, big, small, fit, testID }: { label: string; gloss?: string; a11y: string; tiles?: TileId[]; kind: ButtonKind; onPress: () => void; big?: boolean; /** A compact row (ActionBar `compact`) with three or more buttons: less padding, smaller tiles. */ small?: boolean; /** The 吃 choices drawn to fit a narrow dock (fitChiChoices): a MIN_TOUCH-wide press at least, this padding, these tiles. */ fit?: ChiFit; testID?: string }) {
+function ClaimButton({ label, gloss, a11y, tiles, kind, onPress, big, small, fit, testID }: { label: string; gloss?: string; a11y: string; tiles?: TileId[]; kind: ButtonKind; onPress: () => void; big?: boolean; /** A compact row (ActionBar `compact`) with three or more buttons: less padding, smaller tiles. */ small?: boolean; /** The 吃 choices drawn to fit a narrow row (fitChiChoices): a MIN_TOUCH-wide press at least, with this padding. */ fit?: ChiFit; testID?: string }) {
   const { fill, light, shelf, gloss: glossInk } = claimTones[kind];
   const h = big ? 60 : 50;
   return (
@@ -49,7 +51,7 @@ function ClaimButton({ label, gloss, a11y, tiles, kind, onPress, big, small, fit
             {tiles && tiles.length > 0 && (
               <View style={{ flexDirection: 'row', gap: 1 }}>
                 {tiles.map((t) => (
-                  <Tile key={t} tile={t} size={fit ? fit.tile : big ? 24 : small ? 16 : 20} />
+                  <Tile key={t} tile={t} size={fit ? CHI_FIT_TILE : big ? 24 : small ? 16 : 20} />
                 ))}
               </View>
             )}
@@ -97,7 +99,10 @@ export function ActionBar({
   compact?: boolean;
   /** In a compact row, how many buttons make them small: 3, or 2 where the row is narrow (a 568 px phone's landscape dock). */
   smallFrom?: number;
-  /** The short landscape dock's width (measured): a row wider than this is drawn tighter until it fits (TIGHT). */
+  /**
+   * The short landscape dock's width, or the portrait strip's (measured): a row wider than this is drawn tighter until it
+   * fits (TIGHT). A row that wraps (the strip's) fits by wrapping: there only the 吃 choices, one row, are drawn tighter.
+   */
   maxWidth?: number;
 }) {
   const { t, locale } = useT();
@@ -138,16 +143,19 @@ export function ActionBar({
   const onRow = (e: LayoutChangeEvent) => setMeasured({ key: rowKey, level, w: e.nativeEvent.layout.width });
   useEffect(() => {
     if (!measured || measured.key !== rowKey || measured.level !== level || maxWidth === undefined || maxWidth <= 0 || measured.w <= maxWidth + 0.5) return;
+    if (wrap && !chiOpen) return;
     const next = steps.find((step) => step > level);
     if (next !== undefined) setTight({ key: rowKey, level: next });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [measured, maxWidth, rowKey, level]);
   if (actions.length === 0) return null;
   if (chiOpen) {
-    // Drawn to fit the dock's width once the usual row is measured wider than it (TIGHT.chiFit).
+    // Drawn to fit the dock's or the strip's width once the usual row is measured wider than it (TIGHT.chiFit). In the
+    // portrait strip (a column, where a row is as wide as the strip) the row keeps to its buttons' width, so that is what
+    // it measures; in the dock it already does (it scrolls).
     const fit = level >= TIGHT.chiFit && maxWidth !== undefined && maxWidth > 0 ? fitChiChoices(maxWidth, chis.length) : undefined;
     return (
-      <View style={[styles.actionBar, styles.actionBarSmall, { justifyContent: align, flexWrap: 'nowrap' }, fit && { gap: fit.gap }]} testID="chi-choices" onLayout={onRow}>
+      <View style={[styles.actionBar, styles.actionBarSmall, { justifyContent: align, flexWrap: 'nowrap' }, wrap && { alignSelf: align }, fit && { gap: fit.gap }]} testID="chi-choices" onLayout={onRow}>
         <ClaimButton testID="claim-chi-back" kind="ghost" label="‹" a11y={t('table.a11y.chiBack')} onPress={() => setChiOpenFor(null)} small fit={fit} />
         {pass && <ClaimButton testID="claim-pass" kind="ghost" label={t('table.claim.pass')} gloss={level >= TIGHT.passGloss ? undefined : t('table.claimGloss.pass')} a11y={t('table.a11y.pass')} onPress={() => act(pass)} small fit={fit} />}
         {chis.map((c, i) => {

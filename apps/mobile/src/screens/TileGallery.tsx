@@ -1,8 +1,9 @@
 /**
  * Developer gallery for the tile faces (web only, open the app with #tiles). Every tile at the sizes the app draws
- * (16 px in a small claim button, 20 px in ponds and melds, 28, 40 and 50 px in the hand), the rings a tile can wear,
- * the key tiles on every table look and every tile back, with the colour-blind marks off or on. e2e/colour-audit.cjs
- * screenshots it and checks which tiles colour alone tells apart (docs/DESIGN.md, "Colour-blind marks").
+ * (12 and 14 px in the smallest melds, 16 px in a small claim button, 20 px in ponds and melds, 28, 40 and 50 px in the
+ * hand), claimed tiles turned as a meld draws them, the rings a tile can wear, the key tiles on every table look and
+ * every tile back, with the colour-blind marks off or on. e2e/colour-audit.cjs screenshots it, on every table look, and
+ * checks which tiles colour alone tells apart (docs/DESIGN.md, "Colour-blind marks").
  *
  * The hash may carry `marks=1` and `theme=<id>` (#tiles&marks=1&theme=midnight); the switch and the chips change
  * them here without saving anything.
@@ -18,7 +19,7 @@ import { TILE_BACKS } from '../monetisation/cosmetics';
 import { TABLE_THEMES, TableThemeContext, themeById, themeName } from '../themes';
 import { useT } from '../i18n';
 import { colors } from '../theme';
-import { galleryOptions, GALLERY_RINGS, GALLERY_SIZES, LOOK_KINDS } from './tileGallery';
+import { galleryOptions, GALLERY_RINGS, GALLERY_SIZES, LOOK_KINDS, ringProps, TURNED_KINDS } from './tileGallery';
 
 const ALL_KINDS: Kind[] = Array.from({ length: 42 }, (_, k) => k);
 
@@ -54,15 +55,28 @@ export function TileGallery({ hash = '' }: { hash?: string }) {
               </View>
             </View>
           ))}
+          <Text style={styles.h}>{t('settings.display.gallery.turned')}</Text>
+          <View style={[styles.felt, styles.grid, { backgroundColor: theme.felt }]}>
+            {GALLERY_SIZES.map((w) => (
+              <View key={w} style={styles.grid} testID={`turned-${w}`}>
+                {TURNED_KINDS.map((k) => (
+                  <Tile key={k} kind={k} size={w} rotated />
+                ))}
+              </View>
+            ))}
+          </View>
           <Text style={styles.h}>{t('settings.display.gallery.rings')}</Text>
           <View style={[styles.felt, { backgroundColor: theme.felt }]}>
             {GALLERY_SIZES.map((w) => (
               <View key={w} style={styles.grid}>
-                {GALLERY_RINGS.map((ring) => (
-                  <View key={ring} style={[styles.ringCell, ring === 'selected' && styles.raised]} testID={`ring-${w}-${ring}`}>
-                    <Tile kind={4} size={w} highlight={ring === 'selected' ? undefined : ring} selected={ring === 'selected'} />
-                  </View>
-                ))}
+                {GALLERY_RINGS.map((ring) => {
+                  const { highlight, selected } = ringProps(ring);
+                  return (
+                    <View key={ring} style={[styles.ringCell, selected && styles.raised]} testID={`ring-${w}-${ring}`}>
+                      <Tile kind={4} size={w} highlight={highlight} selected={selected} />
+                    </View>
+                  );
+                })}
               </View>
             ))}
           </View>

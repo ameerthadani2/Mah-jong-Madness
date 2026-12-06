@@ -16,9 +16,10 @@ const HIDDEN = { includeHiddenElements: true };
 const marks = () => screen.queryAllByTestId(/^mark-(plants|seasons|dragon)$/).length;
 
 describe('the tile gallery (web only, #tiles)', () => {
-  it('draws every tile at each size the app draws, every ring, the key tiles on every table look and every tile back', async () => {
+  it('draws every tile at the sizes the app draws, claimed tiles turned, every ring, the key tiles on every table look and every tile back', async () => {
     await render(<TileGallery />);
     for (const w of GALLERY_SIZES) expect(within(screen.getByTestId(`gallery-size-${w}`)).getAllByTestId(/^tile-/)).toHaveLength(42);
+    for (const w of GALLERY_SIZES) expect(within(screen.getByTestId(`turned-${w}`)).getAllByTestId(/^tile-/).map((n) => n.props.testID)).toEqual(['tile-C', 'tile-F', 'tile-B', 'tile-E']);
     for (const w of GALLERY_SIZES) for (const ring of GALLERY_RINGS) expect(screen.getByTestId(`ring-${w}-${ring}`)).toBeOnTheScreen();
     for (const th of TABLE_THEMES) expect(within(screen.getByTestId(`look-${th.id}`)).getAllByTestId(/^tile-/)).toHaveLength(LOOK_KINDS.length + 2);
     expect(screen.getByText('Every tile back')).toBeOnTheScreen();
@@ -29,9 +30,13 @@ describe('the tile gallery (web only, #tiles)', () => {
   it('turns the marks on and off with its switch, saving nothing', async () => {
     await render(<TileGallery />);
     await fireEvent.press(screen.getByRole('switch', { name: 'Colour-blind marks' }));
-    // The eight flowers and the three dragons at each size, and on each table look.
-    expect(marks()).toBe(11 * GALLERY_SIZES.length + 11 * TABLE_THEMES.length);
-    expect(screen.getAllByTestId('tick-mark', HIDDEN)).toHaveLength(GALLERY_SIZES.length + TABLE_THEMES.length);
+    // The eight flowers and the red and green dragons at each size and on each table look, and the two turned dragons
+    // at each size.
+    expect(marks()).toBe((10 + 2) * GALLERY_SIZES.length + 10 * TABLE_THEMES.length);
+    // A tick on the tile ringed right and on the right pick at each size, and on each table look; a cross likewise.
+    expect(screen.getAllByTestId('tick-mark', HIDDEN)).toHaveLength(2 * GALLERY_SIZES.length + TABLE_THEMES.length);
+    expect(screen.getAllByTestId('cross-mark', HIDDEN)).toHaveLength(2 * GALLERY_SIZES.length + TABLE_THEMES.length);
+    expect(within(screen.getByTestId('ring-20-picked-bad')).getByTestId('cross-mark', HIDDEN)).toBeOnTheScreen();
     expect(displayScale.get().colourMarks).toBe(false);
     await fireEvent.press(screen.getByRole('switch', { name: 'Colour-blind marks' }));
     expect(marks()).toBe(0);

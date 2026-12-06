@@ -97,6 +97,8 @@ export function tableLayout(width: number, height: number): TableLayout {
 
 /** Height of the portrait action strip (claim buttons are 50 pt plus their shelf). */
 export const ACTION_STRIP_H = 60;
+/** The portrait action strip's padding, left and right: its buttons have its width less twice this. */
+export const ACTION_STRIP_PAD = 12;
 
 /** Height the claim/discard buttons take when docked over the bottom of the centre column in landscape (50 pt buttons, 2 pt inset, 2 pt of air above). */
 export const ACTION_DOCK_H = 54;
@@ -161,12 +163,10 @@ export const COMPACT_NARROW_DOCK = 300;
 export const CLAIM_BORDER = 3;
 /** The gap between the buttons of a 吃 row drawn to fit (fitChiChoices). */
 export const CHI_FIT_GAP = 4;
-/** The smallest tile a 吃 option is drawn with to fit (a pond's tile is 20 px; a small claim button's, 16). */
-export const CHI_FIT_MIN_TILE = 12;
+/** A 吃 option's tiles, drawn to fit or not: a small claim button's (a pond's are 20 px). */
+export const CHI_FIT_TILE = 16;
 
 export interface ChiFit {
-  /** Each option's tiles, in px wide. */
-  tile: number;
   /** Each button's padding, left and right, inside its outline. */
   pad: number;
   /** Between the buttons. */
@@ -178,27 +178,28 @@ export interface ChiFit {
 }
 
 /**
- * Short landscape, a claim with several 吃 options opened from its 吃 button (ActionBar.tsx): ‹ (back to the other
- * claims), Pass and `n` options of two tiles each, in one row of a dock `width` px wide that does not wrap (240 px on a
- * 568 px phone, at every tile size: the side seats' columns set it). Drawn as usual (small buttons, even with Pass's
- * English gloss gone), ‹, Pass and three options took 301 px, and the dock scrolled sideways. Drawn to fit, ‹ and Pass
- * are a MIN_TOUCH-wide press each and the options share what is left, each at least MIN_TOUCH wide: the least padding first,
- * then smaller tiles, down to CHI_FIT_MIN_TILE. (Five buttons of 44 px and their gaps take 236 px.)
+ * A phone's claim row with several 吃 options opened from its 吃 button (ActionBar.tsx): ‹ (back to the other claims),
+ * Pass and `n` options of two tiles each, in one row that does not wrap, `width` px wide: the short landscape dock (240 px
+ * on a 568 px phone, at every tile size: the side seats' columns set it), or the portrait strip (296 px on a 320 px
+ * phone). Drawn as usual (small buttons, even with Pass's English gloss gone), ‹, Pass and three options took 301 px at
+ * 568x320, and the dock scrolled sideways; in English at 320x568 they took 327 px, and ‹ was cut at the screen's edge.
+ * Drawn to fit, ‹ and Pass are a MIN_TOUCH-wide press each and the options share what is left, each at least MIN_TOUCH
+ * wide, their tiles CHI_FIT_TILE: the padding is the only thing that gives, from 4 px down to 2. That is the least: at
+ * 2 px an option is 43 px, so it is a MIN_TOUCH press whatever its tiles, and smaller tiles would gain nothing. Five
+ * buttons of 44 px and their gaps take 236 px; a narrower row says it does not fit (and the dock scrolls).
  */
 export function fitChiChoices(width: number, n: number): ChiFit {
   const gap = CHI_FIT_GAP;
   const fixed = 2 * MIN_TOUCH + gap * Math.max(0, n + 1);
-  const option = (tile: number, pad: number) => Math.max(MIN_TOUCH, 2 * CLAIM_BORDER + 2 * pad + 2 * tile + 1);
-  const at = (tile: number, pad: number): ChiFit => {
-    const w = fixed + n * option(tile, pad);
-    return { tile, pad, gap, width: w, fits: w <= width };
+  const at = (pad: number): ChiFit => {
+    const w = fixed + n * Math.max(MIN_TOUCH, 2 * CLAIM_BORDER + 2 * pad + 2 * CHI_FIT_TILE + 1);
+    return { pad, gap, width: w, fits: w <= width };
   };
-  for (let tile = 16; tile >= CHI_FIT_MIN_TILE; tile--)
-    for (let pad = 4; pad >= 2; pad--) {
-      const fit = at(tile, pad);
-      if (fit.fits) return fit;
-    }
-  return at(CHI_FIT_MIN_TILE, 2);
+  for (let pad = 4; pad > 2; pad--) {
+    const fit = at(pad);
+    if (fit.fits) return fit;
+  }
+  return at(2);
 }
 
 /** Height the landscape action dock takes: claim/discard buttons (larger on tablets), the tap-hint pill, or nothing. */

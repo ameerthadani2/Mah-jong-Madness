@@ -117,22 +117,25 @@ describe('Settings colour-blind marks', () => {
     const marks = within(card).getByRole('switch', { name: 'Colour-blind marks' });
     expect(marks).not.toBeChecked();
     expect(displayScale.get().colourMarks).toBe(false);
-    // The preview: a plant and a season of one number, two dragons, a tile ringed right and one ringed wrong; no marks yet.
+    // The preview: a plant and a season of one number, the red and green dragons, a tile judged right and one judged wrong;
+    // no marks yet.
     expect(marksIn(screen.getByTestId('marks-preview', HIDDEN))).toBe(0);
     expect(within(card).getByText(/a ring for the seasons or in a square for the plants/)).toBeOnTheScreen();
     await fireEvent.press(marks);
     expect(displayScale.get()).toEqual({ tileScale: 1, textScale: 1, colourMarks: true });
     expect(within(screen.getByTestId('display-settings')).getByRole('switch', { name: 'Colour-blind marks' })).toBeChecked();
     expect(JSON.parse((await AsyncStorage.getItem(DISPLAY_KEY))!)).toEqual({ tileScale: 1, textScale: 1, colourMarks: true });
-    // Both flowers' badges, the dragons' letters, the tick and the cross.
+    // Both flowers' badges, the dragons' letters (R and G), the tick and the cross.
     const preview = screen.getByTestId('marks-preview', HIDDEN);
     expect(within(preview).getAllByTestId('mark-plants', HIDDEN)).toHaveLength(1);
     expect(within(preview).getAllByTestId('mark-seasons', HIDDEN)).toHaveLength(1);
     expect(within(preview).getAllByTestId('mark-dragon', HIDDEN)).toHaveLength(2);
     expect(within(preview).getAllByTestId('tick-mark', HIDDEN)).toHaveLength(1);
     expect(within(preview).getAllByTestId('cross-mark', HIDDEN)).toHaveLength(1);
-    // The preview is a picture: hidden from screen readers, as the tile-size preview is.
-    expect(preview.props).toMatchObject({ accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' });
+    // The preview is a picture: hidden from screen readers, as the tile-size preview is, on the web too
+    // (DisplaySettingsWeb.render.test.tsx).
+    expect(preview.props).toMatchObject({ 'aria-hidden': true, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' });
+    expect(screen.getByTestId('tiles-preview', HIDDEN).props).toMatchObject({ 'aria-hidden': true, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' });
     await fireEvent.press(within(screen.getByTestId('display-settings')).getByRole('switch', { name: 'Colour-blind marks' }));
     expect(displayScale.get().colourMarks).toBe(false);
     expect(marksIn(screen.getByTestId('marks-preview', HIDDEN))).toBe(0);
