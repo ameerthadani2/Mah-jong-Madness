@@ -30,7 +30,8 @@
  *       bots), played with both options on and again on the same seeds with both off. Prints the hands whose moves
  *       differ (the bots do not aim for either pattern, so none should), the hands whose scores differ, the wins
  *       scored with each pattern, 台 per win both ways, and illegal moves. Default seed prefix `variants`, default
- *       `straightTai` 3 and `tripleChowTai` 2; `--tiers club,pro` plays only those tiers.
+ *       `straightTai` 3 and `tripleChowTai` 2. Each takes 0 to 16 (`RULE_LIMITS`), so 0 measures the other pattern
+ *       alone; at least one must be above 0. `--tiers club,pro` plays only those tiers.
  *
  *   tsx scripts/simulate.ts --gate
  *       The CI strength gate, on GATE_HANDS fixed seeds (prefix `gate`) with the per-hand reference
@@ -59,7 +60,7 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { applyAction, BOT_WEIGHTS, chooseAction, hashState, isLegal, newGame, nextHand, tilesRemaining, withRules, type Action, type BotSkill, type GameState } from '../src/index';
+import { applyAction, BOT_WEIGHTS, chooseAction, hashState, isLegal, newGame, nextHand, RULE_LIMITS, tilesRemaining, withRules, type Action, type BotSkill, type GameState } from '../src/index';
 import { againstReference, GATE_HANDS, GATE_MAX_DROP, gateFailures, PRO_TERMS_OFF, summarise, termsVerdict, type GateReference, type SeatStats } from '../test/helpers/gate';
 import { recordHand, type ReferenceFile } from '../test/helpers/reference';
 
@@ -289,7 +290,8 @@ function runVariants(n: number, prefix: string, straightTai: number, tripleChowT
   const off = withRules({});
   const started = Date.now();
   const has = (s: GameState, key: string): number => s.result!.wins.filter((w) => w.score.items.some((i) => i.key === key)).length;
-  console.log(`variants: ${n} hands per tier, seed prefix ${prefix}, straightTai ${straightTai}, tripleChowTai ${tripleChowTai}`);
+  // The values played, as the table's rules hold them.
+  console.log(`variants: ${n} hands per tier, seed prefix ${prefix}, straightTai ${on.straightTai}, tripleChowTai ${on.tripleChowTai}`);
   for (const skill of tiers) {
     let movesDiffer = 0;
     let scoresDiffer = 0;
@@ -329,6 +331,14 @@ function skillArg(v: string | undefined): BotSkill {
 function countArg(v: string | undefined, fallback: number): number {
   const n = Number(v ?? fallback);
   if (!Number.isInteger(n) || n <= 0) throw new Error(`Invalid count "${String(v)}"`);
+  return n;
+}
+
+/** A rule's value from the command line: a whole number within the rule's range (`RULE_LIMITS`), 0 included. */
+function ruleArg(key: keyof typeof RULE_LIMITS, v: string | undefined, fallback: number): number {
+  const [lo, hi] = RULE_LIMITS[key];
+  const n = Number(v ?? fallback);
+  if (!Number.isInteger(n) || n < lo || n > hi) throw new Error(`Invalid ${key} "${String(v)}" (${lo} to ${hi})`);
   return n;
 }
 
@@ -459,8 +469,9 @@ else if (flag('--ligu')) {
 }
 else if (flag('--variants')) {
   const prefix = option('--seed') ?? 'variants';
-  const straight = countArg(option('--straight'), 3);
-  const triple = countArg(option('--triple'), 2);
+  const straight = ruleArg('straightTai', option('--straight'), 3);
+  const triple = ruleArg('tripleChowTai', option('--triple'), 2);
+  if (straight === 0 && triple === 0) throw new Error('--variants needs --straight or --triple above 0');
   const tiers = (option('--tiers') ?? SKILLS.join(',')).split(',').map(skillArg);
   runVariants(countArg(args[0], 400), prefix, straight, triple, tiers);
 }

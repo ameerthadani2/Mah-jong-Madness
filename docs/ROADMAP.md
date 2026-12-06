@@ -38,7 +38,7 @@ The programme that takes the app from the audited 3.7/10 (`docs/ASSESSMENT.md`) 
 - Deployment: Fly and Neon runbook, deploy workflow with a smoke test, TestFlight and Play build workflows.
 
 ## Later
-- Optional rule variants: 一炮多響 payment splits, and 一條龍 and 三色同順 counted with an exposed chow (they are table options now, chows in hand only; docs/RULES.md). 七對子 and 十三么 have no 16-tile form Taiwanese tables play and are not planned. Pinyin/Bopomofo tile labels; spectator seats; colour-blind tile marks; a public engine and verifier release.
+- Optional rule variants: 一炮多響 payment splits, and 一條龍 and 三色同順 counted with an exposed chow (they are table options now, chows in hand only; docs/RULES.md). 七對子 cannot be a 16-tile hand, and no Taiwanese table rule was found for a 16-tile 十三么; neither is planned. Pinyin/Bopomofo tile labels; spectator seats; colour-blind tile marks; a public engine and verifier release.
 - Fairness, two older red hands the honest batteries still find (both occur on the code before unit 20 too; neither comes from the timing rules):
   - **A move from one hand played in the next** (`moveInvented`, Hyper with the phone asleep). The phone wakes, a timer owed from the previous hand sends a Pass on the stale view before the queued frames are read, and the host plays it in the next hand's claim window. Fix: a `hand` field on `action`, echoed on its refusal; the host refuses a move for another hand, and the phone files the refusal under that hand.
   - **The deal ceremony fails after an app restart with kicks** (`myCommitAltered`, `mySecretAltered`, kick-many-play). The seat is opened on another device seconds after the app resumes. Cause not traced yet.

@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { SPEED_PRESETS, withRules } from '@mjm/engine';
+import { LATER_RULES_OFF, SPEED_PRESETS, withRules } from '@mjm/engine';
 import { MOVE_SLACK_MS } from '../src/client';
 import { CLOCK_SKEW_MS, DRIFT_CAP_MS, DRIFT_RATE, LATE_MS, MAX_PING_SCOPES, MAX_RUN_SCOPES, NO_ANSWER_PINGS, SILENT_ANSWER_MS, STEADY_SLACK_MS, WATCH_WINDOW_MS } from '../src/clientclock';
 import { FLIGHT_SLACK_MS, LATE_COUNT_MIN_MS, LATE_LIMIT_MIN_MS, lateCountMs, lateLimitMs } from '../src/clientmoves';
@@ -126,5 +126,15 @@ describe('the fair play charter states the late-turn limits the table client use
     expect(turnRow.match(/17 seconds/g)).toHaveLength(2);
     expect(turnRow).toContain("the state must reach you within 17 seconds of its stamp by the watch's measure");
     expect(turnRow).toContain('would then be measured only as an app that kept no ties measures them (17 seconds');
+  });
+});
+
+describe('the fair play charter names the rules the state hash leaves out while they are off', () => {
+  it('names each later rule, its off value, and how a rule added later must be added', () => {
+    // A rule added to LATER_RULES_OFF changes what builds of different ages agree on; the charter must name it.
+    expect(LATER_RULES_OFF).toEqual({ straightTai: 0, tripleChowTai: 0 });
+    expect(doc).toContain('一條龍 and 三色同順 are such rules, left out at 0.');
+    expect(doc).toContain('2. Add the rule, with that value, to `LATER_RULES_OFF` and to the `LaterRule` type in `packages/engine/src/rules.ts`.');
+    expect(api).toContain('so far `straightTai` for 一條龍 and `tripleChowTai` for 三色同順');
   });
 });

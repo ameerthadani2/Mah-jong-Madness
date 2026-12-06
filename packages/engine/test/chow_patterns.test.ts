@@ -139,6 +139,18 @@ describe('一條龍 (pure straight)', () => {
     expect(keysOf(low)).toEqual(['concealed', 'half_flush', 'three_concealed']);
     expect(low.tai).toBe(1 + 4 + 2);
     expect(keysOf(scoreWin({ ...both, rules: DEFAULT_RULES }))).toEqual(['concealed', 'half_flush', 'three_concealed']);
+    // Worth 2 台, the straight scores what 三暗刻 does.
+    expect(scoreWin({ ...both, rules: withRules({ straightTai: 2 }) }).tai).toBe(1 + 4 + 2);
+    // With a pair that is not an honour and no flower, the chow reading also earns 平胡 (2 台), so it wins at 1 台.
+    const plain = { ...both, concealed: kindsFromString('111m 222m 333m 56m 789m 55p'), flowers: [] };
+    const one = scoreWin({ ...plain, rules: withRules({ straightTai: 1 }) });
+    expect(keysOf(one)).toEqual(['all_chows', 'concealed', 'pure_straight']);
+    expect(one.tai).toBe(2 + 1 + 1);
+    expect(scoreWin({ ...plain, rules: withRules({ straightTai: 2 }) }).tai).toBe(2 + 1 + 2);
+    // Not scored, the two readings tie at 3 台, and the pong reading is kept.
+    const none = scoreWin({ ...plain, rules: DEFAULT_RULES });
+    expect(keysOf(none)).toEqual(['concealed', 'three_concealed']);
+    expect(none.tai).toBe(1 + 2);
   });
 
   it('adds to a flush, to a limit deal and to the dealer items, and falls under the cap', () => {

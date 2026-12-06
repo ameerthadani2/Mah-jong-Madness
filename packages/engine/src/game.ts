@@ -9,7 +9,7 @@
 import { countsFromKinds, isWinningHand, TOTAL_SETS, waits } from './hand';
 import { type Meld } from './meld';
 import { createWallRng, hashString, shuffle, WALL_RNG_VERSION } from './rng';
-import { DEFAULT_RULES, playsLigu, type RuleSet } from './rules';
+import { DEFAULT_RULES, playsLigu, rulesAsHashed, type RuleSet } from './rules';
 import { computePayments, DEALER_KEYS, scoreWin, type FlowerWin, type Payment, type ScoreResult, type WinContext } from './scoring';
 import { fullSet, isBonusTile, kindOf, sortTiles, type Kind, type TileId } from './tiles';
 import { canStartChow } from './hand';
@@ -900,10 +900,14 @@ export function stableStringify(value: unknown): string {
   return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k])}`).join(',')}}`;
 }
 
+/**
+ * The state's hash, for lock-step checks: everything but the action log. The rules are covered as `rulesAsHashed`
+ * gives them, so a later optional rule that is off hashes as in a build from before it.
+ */
 export function hashState(s: GameState): string {
-  const { actionLog: _log, ...rest } = s;
+  const { actionLog: _log, rules, ...rest } = s;
   void _log;
-  return hashString(stableStringify(rest)).toString(16).padStart(8, '0');
+  return hashString(stableStringify({ ...rest, rules: rulesAsHashed(rules) })).toString(16).padStart(8, '0');
 }
 
 /** Replay an action log from a seed and rule set; used for auditing a finished hand. */

@@ -140,6 +140,34 @@ export const DEFAULT_RULES: RuleSet = {
   tripleChowTai: 0,
 };
 
+/**
+ * Rules added after the state hash took its form, each with the value at which a table does not play it. A
+ * build from before such a rule leaves it out of every rule set (`sanitizeRules` drops a key it does not know),
+ * while a build that has it writes it, at 0 when it is off. So that both builds hash a table the same while the
+ * rule is off, a state's hash (`hashState`), a seat's view (`viewFor`) and its digest leave the rule out at that
+ * value (`rulesAsHashed`). A table that plays it still hashes apart from one that does not, so a build that cannot
+ * score it fails the hand. Every rule added to `RuleSet` from now on joins this list, at a value that leaves play
+ * as it was (docs/FAIRNESS.md, "Rules added in a later build"; test/later_rules.test.ts holds the list).
+ */
+export const LATER_RULES_OFF: Readonly<Pick<RuleSet, LaterRule>> = { straightTai: 0, tripleChowTai: 0 };
+
+/** The rules added after the state hash took its form (`LATER_RULES_OFF`). */
+export type LaterRule = 'straightTai' | 'tripleChowTai';
+
+/** A rule set as a seat's view carries it: the later rules (`LaterRule`) left out while they are off (`rulesAsHashed`). */
+export type ViewRules = Omit<RuleSet, LaterRule> & Partial<Pick<RuleSet, LaterRule>>;
+
+/**
+ * A rule set as the state hash, the view digest and a seat's view (`viewFor`) cover it: without the later rules
+ * (`LATER_RULES_OFF`) that are off, or absent. Anything other than an object is returned as it is.
+ */
+export function rulesAsHashed(r: unknown): unknown {
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return r;
+  const out = { ...(r as Record<string, unknown>) };
+  for (const [key, off] of Object.entries(LATER_RULES_OFF)) if (Object.is(out[key], off)) delete out[key];
+  return out;
+}
+
 /** True when the table plays 嚦咕嚦咕 (seven pairs and a triplet): `liguTai` above 0. */
 export function playsLigu(r: Pick<RuleSet, 'liguTai'>): boolean {
   return r.liguTai > 0;

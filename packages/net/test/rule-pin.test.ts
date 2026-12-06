@@ -6,7 +6,7 @@
  * a rule added later is covered without a change here.
  */
 import { describe, expect, it } from 'vitest';
-import { chooseAction, DEFAULT_RULES, legalActions, RULE_LIMITS, SPEED_PRESETS, withRules, type GameSpeed, type RuleSet } from '@mjm/engine';
+import { chooseAction, DEFAULT_RULES, LATER_RULES_OFF, legalActions, RULE_LIMITS, SPEED_PRESETS, withRules, type GameSpeed, type RuleSet } from '@mjm/engine';
 import { LoopbackHub, TableClient, TableHost, transportLink, type HostMessage, type Link } from '../src/index';
 import { Missed, scenario, seededDeals, testLimit } from './support';
 
@@ -31,17 +31,21 @@ function editing(hub: LoopbackHub, id: string, edit: (m: HostMessage) => HostMes
   return { ...base, onMessage: (f) => base.onMessage((m) => f(edit(m))) } as Link;
 }
 
-/** One player at seat 0 who moves itself, three Club bots; `shown` edits the rules the player is told of. */
-function table(code: string, rules: RuleSet = RULES, shown: (r: RuleSet) => RuleSet = (r) => r) {
+/**
+ * One player at seat 0 who moves itself, three Club bots; `shown` edits the rules the player is told of, and
+ * `before` the host, before it starts.
+ */
+function table(code: string, rules: RuleSet = RULES, shown: (r: RuleSet) => RuleSet = (r) => r, before: (h: HostInternals) => void = () => undefined) {
   const clock = { now: 1_000_000 };
   const hub = new LoopbackHub();
   const queue: Array<{ at: number; fn: () => void }> = [];
   const host = new TableHost(hub.create('host'), { roomCode: code, rules, now: () => clock.now, matchId: `m-${code}`, botSkill: 'club', schedule: (fn, ms) => queue.push({ at: clock.now + ms, fn }) });
   const edit = (m: HostMessage): HostMessage => (m.t === 'welcome' ? ({ ...m, rules: shown(m.rules as RuleSet) } as HostMessage) : m);
   const c = new TableClient(editing(hub, 'p0', edit), 'P0', undefined, {}, { now: () => clock.now });
+  const h = host as unknown as HostInternals;
+  before(h);
   c.join();
   host.start();
-  const h = host as unknown as HostInternals;
   const step = () => {
     const s = c.localState();
     if (s && host.phase === 'playing' && legalActions(s, 0).length > 0) {
@@ -153,6 +157,59 @@ describe('the phone replays every hand under the rules the table published', () 
         expect(t.c.state.auditStatus).toBe('failed');
         // Every state the phone was shown carries the rules the host plays by, so none is in the replay.
         expect(t.c.state.auditFailures).toEqual(expect.arrayContaining(['The state this seat was shown at turn 0 is not in the replay', 'Replaying the action log does not reproduce the final state']));
+      }));
+  }
+});
+
+describe('a build from before 一條龍 and 三色同順', () => {
+  /**
+   * Its rule sets: it drops both keys, as `sanitizeRules` drops any key it does not know. A phone on this build told
+   * the rules without them reads both as 0, and a state or a view with both at 0 hashes as one without them, so it
+   * replays and hashes every hand as a phone on that build would.
+   */
+  const older = (r: RuleSet): RuleSet => {
+    const out: Record<string, unknown> = { ...r };
+    for (const key of Object.keys(LATER_RULES_OFF)) delete out[key];
+    return out as unknown as RuleSet;
+  };
+
+  it('hosts a table that does not play them for a phone on this build, and the hand stays green', () =>
+    scenario(() => {
+      const t = table('RB1', RULES, (r) => r, (h) => {
+        h.rules = older(h.rules);
+      });
+      t.intoHand();
+      // The host's states, views and welcome carry neither key; the phone reads both as 0.
+      expect(t.host.game!.rules).not.toHaveProperty('straightTai');
+      expect(t.c.state.view!.rules).toEqual(older(RULES));
+      expect(t.c.state.rules).toMatchObject({ straightTai: 0, tripleChowTai: 0 });
+      t.playOut();
+      expect([t.c.state.auditStatus, t.c.state.auditFailures]).toEqual(['ok', []]);
+    }));
+
+  it('is a phone that a host on this build keeps green at a table that does not play them', () =>
+    scenario(() => {
+      const t = table('RB2', RULES, older);
+      t.intoHand();
+      // The host plays with both keys at 0; the views it sends leave them out, as that build's own views do.
+      expect(t.host.game!.rules).toMatchObject({ straightTai: 0, tripleChowTai: 0 });
+      expect(t.c.state.view!.rules).toEqual(older(RULES));
+      t.playOut();
+      expect([t.c.state.auditStatus, t.c.state.auditFailures]).toEqual(['ok', []]);
+    }));
+
+  for (const [code, on] of [
+    ['RB3', { straightTai: 3 }],
+    ['RB4', { tripleChowTai: 2 }],
+  ] as const) {
+    it(`is a phone that fails every hand at a table that plays ${Object.keys(on)[0]}, which it cannot score`, () =>
+      scenario(() => {
+        const t = table(code, withRules({ ...RULES, ...on }), older);
+        t.intoHand();
+        expect(t.c.state.view!.rules).toMatchObject(on);
+        t.playOut();
+        expect(t.c.state.auditStatus).toBe('failed');
+        expect(t.c.state.auditFailures).toEqual(expect.arrayContaining(['The state this seat was shown at turn 0 is not in the replay', 'The view of the table this seat was shown at turn 0 is not the replayed one']));
       }));
   }
 });

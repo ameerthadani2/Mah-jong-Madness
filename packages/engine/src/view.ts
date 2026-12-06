@@ -8,6 +8,7 @@
  */
 import { type ClaimOffer, type ClaimResponse, type GameState, type PendingClaim, type PlayerState, tilesRemaining, drawsLeft } from './game';
 import { type Meld } from './meld';
+import { LATER_RULES_OFF, rulesAsHashed, type ViewRules } from './rules';
 import { NUM_PLAY_KINDS, type TileId } from './tiles';
 
 /**
@@ -36,7 +37,12 @@ export interface PendingView extends Omit<PendingClaim, 'offers' | 'responses'> 
   awaiting: number[];
 }
 
-export interface TableView extends Omit<GameState, 'wall' | 'players' | 'drawIndex' | 'backIndex' | 'seed' | 'pending'> {
+export interface TableView extends Omit<GameState, 'wall' | 'players' | 'drawIndex' | 'backIndex' | 'seed' | 'pending' | 'rules'> {
+  /**
+   * The table's rules, as a build from before the later optional rules sent them: each later rule that is off is
+   * left out (`rulesAsHashed`). `viewToState` puts it back at its off value.
+   */
+  rules: ViewRules;
   viewerSeat: number;
   players: PlayerView[];
   pending?: PendingView;
@@ -77,6 +83,8 @@ export function viewFor(s: GameState, seat: number): TableView {
   const revealAll = s.phase === 'ended';
   return {
     ...rest,
+    // A later optional rule that is off is left out, as a build from before it sent the view.
+    rules: rulesAsHashed(s.rules) as ViewRules,
     // Only the seat that drew it may know the drawn tile (until the hand ends).
     lastDrawn: revealAll || seat === s.turn ? lastDrawn : undefined,
     pending: pending ? pendingFor(pending, seat) : undefined,
@@ -118,6 +126,8 @@ export function viewToState(v: TableView): GameState {
   }
   return {
     ...rest,
+    // The later optional rules the view left out are off.
+    rules: { ...LATER_RULES_OFF, ...rest.rules },
     pending: claim,
     seed: '',
     rngVersion: rest.rngVersion,
