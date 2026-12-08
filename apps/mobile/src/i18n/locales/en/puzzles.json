@@ -137,7 +137,7 @@
     "win": "Wins the hand"
   },
   "value": {
-    "intro": "Several discards leave you ready. Which one is worth the most?",
+    "intro": "Several discards leave you ready. Which one is worth the most? Here 台 count: the coach at the table plays for speed and safety and does not weigh 台, so it may throw another tile.",
     "yourMelds": "Your sets",
     "seatWind": "Seat: %{wind}",
     "roundWind": "Round: %{wind}",

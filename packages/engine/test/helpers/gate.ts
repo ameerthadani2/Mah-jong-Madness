@@ -11,7 +11,7 @@
  *  - `proVsClub`: the seat's score with Pro there minus its score with Club there, three Club
  *    bots in the other seats both times.
  *  - `termsVsBare`: the seat's score with Pro there minus its score with Pro there and
- *    `PRO_TERMS_OFF` applied (Pro without its deal-in and 台 terms), three Club bots in the other
+ *    `PRO_TERMS_OFF` applied (Pro without its deal-in terms), three Club bots in the other
  *    seats both times. This is the check that shows a model which adds nothing.
  *
  * The gate also fails when any hand plays differently from its reference: the seeds are fixed,
@@ -33,10 +33,12 @@ export const GATE_HANDS = 2000;
 export const GATE_MAX_DROP = 1;
 
 /**
- * Pro's deal-in terms (the lean away from danger and the fold) and 台 terms (value-honour pairs
- * and pongs, the flush chase) switched off: what is left is Pro's tile efficiency and claiming.
+ * Pro's deal-in terms (each seat's chance of winning on the tile, at what that win would cost) switched
+ * off: what is left is Pro's expected-points ranking by speed (claim-aware acceptance and the win
+ * chance) with Club's tie-breaks, and its claiming. Pro has no separate 台 terms since its ranking
+ * became one of expected points.
  */
-export const PRO_TERMS_OFF: Partial<typeof BOT_WEIGHTS> = { proLean: 0, proFold: 0, proValuePair: 0, proFlush: 0, proValuePong: 0 };
+export const PRO_TERMS_OFF: Partial<typeof BOT_WEIGHTS> = { proDanger: 0 };
 
 export interface GateSeries {
   mean: number;
@@ -134,9 +136,9 @@ export function gateFailures(run: GateRun, ref: Pick<GateReference, 'proVsClub' 
   if (club.change < -GATE_MAX_DROP) out.push(`Pro against Club is ${(-club.change).toFixed(2)} pts/hand below the stored reference (allowed: ${GATE_MAX_DROP.toFixed(2)})`);
   if (standing(run.proVsClub) === 'behind') out.push('Pro is behind Club at 95%');
   const terms = againstReference(run.termsVsBare, ref.termsVsBare.perHand);
-  if (terms.change < -GATE_MAX_DROP) out.push(`Pro against Pro without its deal-in and 台 terms is ${(-terms.change).toFixed(2)} pts/hand below the stored reference (allowed: ${GATE_MAX_DROP.toFixed(2)})`);
-  if (run.termsVsBare.every((x) => x === 0)) out.push('Pro’s deal-in and 台 terms change no hand: they are switched off or have no effect');
-  else if (standing(run.termsVsBare) === 'behind') out.push('Pro’s deal-in and 台 terms cost points at 95%');
+  if (terms.change < -GATE_MAX_DROP) out.push(`Pro against Pro without its deal-in terms is ${(-terms.change).toFixed(2)} pts/hand below the stored reference (allowed: ${GATE_MAX_DROP.toFixed(2)})`);
+  if (run.termsVsBare.every((x) => x === 0)) out.push('Pro’s deal-in terms change no hand: they are switched off or have no effect');
+  else if (standing(run.termsVsBare) === 'behind') out.push('Pro’s deal-in terms cost points at 95%');
   return out;
 }
 

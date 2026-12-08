@@ -5,6 +5,7 @@
   "grade": {
     "best": "最佳",
     "good": "不錯",
+    "choice": "由你判斷",
     "inaccuracy": "欠佳 ?!",
     "mistake": "失誤 ?",
     "blunder": "大失誤 ??"
@@ -21,7 +22,7 @@
     "other": "最近 %{count} 局覆盤的平均準確率：%{pct}%"
   },
   "keyMoments": "關鍵時刻",
-  "clean": "漂亮的一局：每個決策都和教練一致",
+  "clean": "漂亮的一局：沒有欠佳、失誤或大失誤",
   "allDecisions": "所有決策",
   "moveMeta": "第 %{n} 手 · %{phase}",
   "onDiscard": "別人打牌時",

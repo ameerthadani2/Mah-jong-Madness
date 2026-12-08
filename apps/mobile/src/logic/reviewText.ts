@@ -53,6 +53,11 @@ export function reviewReasonParams(key: string, params: ReasonParams, locale: st
   const best = kindOfCode(params.best);
   if (actual !== null && 'actualName' in params) out.actualName = tileName(actual, locale);
   if (best !== null && 'bestName' in params) out.bestName = tileName(best, locale);
+  // The most efficient tile, named beside the coach's own (`eff`), and the honour of a value pong (`tile`).
+  const eff = kindOfCode(params.eff);
+  if (eff !== null && 'effName' in params) out.effName = tileName(eff, locale);
+  const tile = kindOfCode(params.tile);
+  if (tile !== null && 'honour' in params) out.honour = tileName(tile, locale);
   if (key === 'review.turn.kongNotBest' && typeof params.best === 'string') {
     if (best !== null) out.best = t('review.action.discard', { tile: tileName(best, locale) });
     else if (ACTION_KEYS[params.best]) out.best = t(ACTION_KEYS[params.best]);

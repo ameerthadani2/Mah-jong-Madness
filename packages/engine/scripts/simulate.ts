@@ -37,7 +37,7 @@
  *       The CI strength gate, on GATE_HANDS fixed seeds (prefix `gate`) with the per-hand reference
  *       stored in test/fixtures/bot-gate.json. Each seed is played three times with three Club bots
  *       around a rotating test seat: Pro in the seat, Club in the seat, and Pro without its deal-in
- *       and 台 terms in the seat. The same seeds give the same scores on every run, so the gate
+ *       terms in the seat. The same seeds give the same scores on every run, so the gate
  *       compares hand by hand and fails (exit 1) when
  *         - any hand scores differently from the reference in either series: the bots play
  *           differently, which is only allowed on purpose (measure on held-out seeds first, then
@@ -53,6 +53,22 @@
  *   tsx scripts/simulate.ts --record-reference
  *       Records the Pro decision reference that test/bots.test.ts replays (test/fixtures/pro-reference.json).
  *
+ *   tsx scripts/simulate.ts --record-pins
+ *       Records the decisions test/ligu_bots.test.ts pins at tables that do not play 嚦咕嚦咕
+ *       (test/fixtures/ligu-off-decisions.json, test/helpers/pin.ts), and refuses if a Beginner or Club
+ *       move differs from the stored one: only Pro's moves and the coach's hints may be recorded again.
+ *
+ *   tsx scripts/simulate.ts --behaviour <n> [--seed <prefix>]
+ *       How a skill plays, for the numbers the app's texts quote: <n> paired hands (default seed prefix
+ *       `behaviour`), the test seat `hand % 4` with Pro and then with Club against three Club bots. For each:
+ *       wins, deal-ins and points a hand; deal-ins by the hand's distance from ready before the discard
+ *       (ready after it, one, two or more); and discards that step back from the nearest distance (a fold).
+ *
+ *   tsx scripts/simulate.ts --review <n> [--seed <prefix>]
+ *       What the hand review says of Club bots' moves, for the counts docs/ARCHITECTURE.md quotes: <n> hands of
+ *       four Club bots (default seed prefix `review`), every seat reviewed as a player would review it. Grades,
+ *       the discard lines by key, and for each "less safe" line the gap in the coach's deal-in read.
+ *
  *   --weights '<json>' (any mode) overrides BOT_WEIGHTS first, e.g. '{"proConcealedShanten":2}' to
  *   check that the gate catches the old Pro regression.
  *
@@ -60,8 +76,9 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { applyAction, BOT_WEIGHTS, chooseAction, hashState, isLegal, newGame, nextHand, RULE_LIMITS, tilesRemaining, withRules, type Action, type BotSkill, type GameState } from '../src/index';
+import { applyAction, BOT_WEIGHTS, chooseAction, currentShanten, discardOptions, countsFromKinds, hashState, isLegal, kindOf, liguFor, liguMarginOf, matchSnapshot, newGame, nextHand, reviewHand, RULE_LIMITS, tilesRemaining, TOTAL_SETS, unseenCounts, withRules, type Action, type BotSkill, type GameState } from '../src/index';
 import { againstReference, GATE_HANDS, GATE_MAX_DROP, gateFailures, PRO_TERMS_OFF, summarise, termsVerdict, type GateReference, type SeatStats } from '../test/helpers/gate';
+import { pinnedDecisions } from '../test/helpers/pin';
 import { recordHand, type ReferenceFile } from '../test/helpers/reference';
 
 function checkInvariants(s: GameState): void {
@@ -73,8 +90,12 @@ function checkInvariants(s: GameState): void {
 interface Timing {
   decisions: number;
   ns: bigint;
+  /** Slowest decision, and slowest after the first `WARM_UP` (compilation and the first collections). */
+  maxNs: bigint;
+  warmMaxNs: bigint;
   illegal: number;
 }
+const WARM_UP = 1000;
 const timing = new Map<BotSkill, Timing>();
 /** `--ligu` only: the seat that plays blind to 嚦咕嚦咕 (`BOT_WEIGHTS.ligu` 0 for its decisions), or -1. */
 let liguBlindSeat = -1;
@@ -85,10 +106,12 @@ function timed(s: GameState, seat: number, skill: BotSkill): Action | null {
   const a = chooseAction(s, seat, { seed: `bot${seat}`, skill });
   BOT_WEIGHTS.ligu = knows;
   const dt = process.hrtime.bigint() - t0;
-  const t = timing.get(skill) ?? { decisions: 0, ns: 0n, illegal: 0 };
+  const t = timing.get(skill) ?? { decisions: 0, ns: 0n, maxNs: 0n, warmMaxNs: 0n, illegal: 0 };
   if (a) {
     t.decisions++;
     t.ns += dt;
+    if (dt > t.maxNs) t.maxNs = dt;
+    if (t.decisions > WARM_UP && dt > t.warmMaxNs) t.warmMaxNs = dt;
     if (!isLegal(s, seat, a)) t.illegal++;
   }
   timing.set(skill, t);
@@ -203,7 +226,10 @@ function runLadder(o: LadderOptions): void {
   console.log(line(o.skill, test));
   console.log(line(o.vs, others));
   console.log(`${o.skill} minus ${o.vs} (unpaired): ${(perHand(test) - perHand(others)).toFixed(2)} pts/hand; ${(ms / hands).toFixed(1)} ms per hand played`);
-  for (const [skill, t] of timing) console.log(`${skill.padEnd(9)} decisions ${t.decisions}  avg ${(Number(t.ns) / Math.max(1, t.decisions) / 1e6).toFixed(3)} ms  illegal ${t.illegal}`);
+  for (const [skill, t] of timing)
+    console.log(
+      `${skill.padEnd(9)} decisions ${t.decisions}  avg ${(Number(t.ns) / Math.max(1, t.decisions) / 1e6).toFixed(3)} ms  max ${(Number(t.maxNs) / 1e6).toFixed(1)} ms (${(Number(t.warmMaxNs) / 1e6).toFixed(1)} ms after the first ${WARM_UP})  illegal ${t.illegal}`,
+    );
   const p = summarise(paired);
   const scale = o.matches ? hands / o.n : 1;
   const per = (x: number) => (o.matches ? `${x.toFixed(1)} pts/match (${(x / scale).toFixed(2)} pts/hand)` : `${x.toFixed(2)} pts/hand`);
@@ -398,7 +424,7 @@ function runGate(record: boolean): void {
   const seatLine = (label: string, x: SeatStats): string => `  ${label.padEnd(22)} win ${pct(x.wins, GATE_HANDS).padStart(6)}  deal-in ${pct(x.dealIns, GATE_HANDS).padStart(6)}  台/win ${(x.tai / Math.max(1, x.wins)).toFixed(2)}`;
   console.log(`gate: ${GATE_HANDS} paired hands, seed prefix gate (${((Date.now() - started) / 1000).toFixed(0)} s)`);
   console.log(`1. pro minus club: ${c.mean.toFixed(2)} pts/hand, se ${c.se.toFixed(2)}, ${interval(c)}: ${c.low > 0 ? 'pro is ahead of club at 95%' : c.high < 0 ? 'pro is behind club at 95%' : 'no clear difference from club at 95%'}`);
-  console.log(`2. pro minus pro without its deal-in and 台 terms: ${t.mean.toFixed(2)} pts/hand, se ${t.se.toFixed(2)}, ${interval(t)}: ${termsVerdict(termsVsBare)}`);
+  console.log(`2. pro minus pro without its deal-in terms: ${t.mean.toFixed(2)} pts/hand, se ${t.se.toFixed(2)}, ${interval(t)}: ${termsVerdict(termsVsBare)}`);
   console.log(`   the terms change the test seat's score in ${handsChangedByTerms} of ${GATE_HANDS} hands`);
   console.log(seatLine('pro', seat.pro));
   console.log(seatLine('pro without the terms', seat.bare));
@@ -443,6 +469,167 @@ function recordReference(): void {
   console.log(`recorded ${hands.length} hands, ${hands.reduce((n, h) => n + h.points.length, 0)} decisions`);
 }
 
+function recordPins(): void {
+  const file = fixture('ligu-off-decisions.json');
+  const old = (JSON.parse(readFileSync(file, 'utf8')) as { decisions: string[] }).decisions;
+  const now = pinnedDecisions();
+  // Each line is "<hand>.<step> <seat>:<Beginner>|<Club>|<Pro>|<coach's hint>..." per seat with a move.
+  const tiers = (line: string, tier: number): string[] => line.split(' ').slice(1).map((part) => `${part.slice(0, 2)}${part.slice(2).split('|')[tier]}`);
+  let proChanged = 0;
+  let hintChanged = 0;
+  for (let i = 0; i < now.length; i++) {
+    for (const tier of [0, 1]) {
+      if (old[i] === undefined || tiers(old[i], tier).join() !== tiers(now[i], tier).join()) throw new Error(`state ${i}: a ${tier === 0 ? 'Beginner' : 'Club'} move differs from the stored one; not recorded`);
+    }
+    if (tiers(old[i], 2).join() !== tiers(now[i], 2).join()) proChanged++;
+    if (old[i] !== now[i]) hintChanged++;
+  }
+  const note =
+    'Bot and coach decisions at tables that do not play 嚦咕嚦咕 (test/helpers/pin.ts). Every Beginner and Club move is as first recorded, before the bots knew the hand. Pro moves and the coach\'s hints were recorded again on 6 December 2026, when Pro began to rank its discards by expected points (npm run sim -- --record-pins, which refuses a changed Beginner or Club move).';
+  writeFileSync(file, `${JSON.stringify({ note, decisions: now }, null, 1)}\n`);
+  console.log(`recorded ${now.length} states: ${hintChanged} lines changed, ${proChanged} with a different Pro move; every Beginner and Club move as stored`);
+}
+
+interface Behaviour {
+  hands: number;
+  wins: number;
+  dealIns: number;
+  points: number;
+  claims: number;
+  /** Discards and deal-ins by the distance from ready before the discard: ready (0), one, two or more. */
+  discards: [number, number, number];
+  dealInsAt: [number, number, number];
+  /** Hands in which the seat dealt in while two or more from ready. */
+  farDealInHands: number;
+  /** Discards that left the hand further from ready than its best discard would have. */
+  stepsBack: number;
+}
+
+/** Play one hand, tallying the test seat's discards, claims and deal-ins (`--behaviour`). */
+function behaviourHand(seed: string, skills: readonly BotSkill[], seat: number, t: Behaviour): number {
+  let s = newGame(seed);
+  let farDealIn = false;
+  for (let steps = 0; s.phase !== 'ended'; steps++) {
+    if (steps > 2000) throw new Error('Hand did not terminate');
+    let acted = false;
+    for (let x = 0; x < 4 && !acted; x++) {
+      const a = chooseAction(s, x, { seed: `bot${x}`, skill: skills[x] });
+      if (!a) continue;
+      acted = true;
+      if (x === seat && (a.type === 'pong' || a.type === 'chi' || (a.type === 'kong' && s.phase === 'claim'))) t.claims++;
+      let at = -1;
+      if (x === seat && a.type === 'discard') {
+        const distance = currentShanten(s, x, skills[x]);
+        at = Math.min(2, Math.max(0, distance));
+        t.discards[at]++;
+        const p = s.players[x];
+        const options = discardOptions(countsFromKinds(p.hand.map(kindOf)), TOTAL_SETS - p.melds.length, unseenCounts(s, x), liguFor(s, x) ? liguMarginOf(skills[x]) : undefined);
+        const rank = (o: (typeof options)[number]) => o.rank ?? o.shanten;
+        const chosen = options.find((o) => o.kind === kindOf(a.tile))!;
+        if (rank(chosen) > Math.min(...options.map(rank))) t.stepsBack++;
+      }
+      s = applyAction(s, x, a);
+      if (at >= 0) {
+        // The discard dealt in if the hand ends on it as a win by discard from the test seat; else watch the
+        // claim window it opened, which ends before the next discard.
+        let w = s;
+        while (w.phase === 'claim') {
+          let moved = false;
+          for (let y = 0; y < 4 && !moved; y++) {
+            const b = chooseAction(w, y, { seed: `bot${y}`, skill: skills[y] });
+            if (b) {
+              w = applyAction(w, y, b);
+              moved = true;
+            }
+          }
+          if (!moved) break;
+        }
+        if (w.phase === 'ended' && w.result!.wins.some((v) => !v.selfDrawn && v.fromSeat === seat)) {
+          t.dealInsAt[at]++;
+          if (at === 2) farDealIn = true;
+        }
+        s = w;
+      }
+    }
+    if (!acted) throw new Error(`No actor in phase ${s.phase}`);
+  }
+  const r = s.result!;
+  t.hands++;
+  if (r.wins.some((w) => w.seat === seat)) t.wins++;
+  if (r.wins.some((w) => !w.selfDrawn && w.fromSeat === seat)) t.dealIns++;
+  if (farDealIn) t.farDealInHands++;
+  t.points += r.scoreDelta[seat];
+  return r.scoreDelta[seat];
+}
+
+function runBehaviour(n: number, prefix: string): void {
+  const started = Date.now();
+  const blank = (): Behaviour => ({ hands: 0, wins: 0, dealIns: 0, points: 0, claims: 0, discards: [0, 0, 0], dealInsAt: [0, 0, 0], farDealInHands: 0, stepsBack: 0 });
+  const pro = blank();
+  const club = blank();
+  const paired: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const seat = i % 4;
+    const withPro = [0, 1, 2, 3].map((x): BotSkill => (x === seat ? 'pro' : 'club'));
+    const a = behaviourHand(`${prefix}-${i}`, withPro, seat, pro);
+    const b = behaviourHand(`${prefix}-${i}`, ['club', 'club', 'club', 'club'], seat, club);
+    paired.push(a - b);
+  }
+  const share = (x: number, d: number) => `${((100 * x) / Math.max(1, d)).toFixed(2)}%`;
+  console.log(`behaviour: ${n} paired hands, seed prefix ${prefix}, the test seat with Pro and then with Club against three Club bots`);
+  for (const [label, t] of [
+    ['pro', pro],
+    ['club', club],
+  ] as const) {
+    console.log(
+      `${label.padEnd(5)} win ${share(t.wins, t.hands)}  deal-in ${share(t.dealIns, t.hands)} of hands  pts/hand ${(t.points / t.hands).toFixed(2)}  claims/hand ${(t.claims / t.hands).toFixed(2)}  discards that step back ${t.stepsBack}`,
+    );
+    const names = ['ready after the discard', 'one from ready', 'two or more from ready'];
+    for (let k = 0; k < 3; k++) console.log(`      ${names[k].padEnd(22)} discards ${t.discards[k]}, deal-ins ${t.dealInsAt[k]} (${share(t.dealInsAt[k], t.discards[k])} of those discards)`);
+    console.log(`      dealt in while two or more from ready in ${share(t.farDealInHands, t.hands)} of hands`);
+  }
+  const d = summarise(paired);
+  console.log(`pro minus club ${d.mean.toFixed(2)} pts/hand (se ${d.se.toFixed(2)}, 95% ${d.low.toFixed(2)} to ${d.high.toFixed(2)}); ${((Date.now() - started) / 1000).toFixed(0)} s`);
+}
+
+/** Review every seat of `n` all-Club hands and tally what the review says (`--review`). */
+function runReview(n: number, prefix: string): void {
+  const started = Date.now();
+  const grades: Record<string, number> = {};
+  const keys: Record<string, number> = {};
+  const gaps: number[] = [];
+  let decisions = 0;
+  for (let i = 0; i < n; i++) {
+    const start = newGame(`${prefix}-${i}`);
+    let s = start;
+    for (let step = 0; step < 3000 && s.phase !== 'ended'; step++) {
+      let acted = false;
+      for (let seat = 0; seat < 4 && !acted; seat++) {
+        const a = chooseAction(s, seat, { seed: `rv${seat}`, skill: 'club' });
+        if (!a) continue;
+        s = applyAction(s, seat, a);
+        acted = true;
+      }
+    }
+    for (let seat = 0; seat < 4; seat++) {
+      for (const m of reviewHand(matchSnapshot(start), start.seed, start.rules, s.actionLog, seat).moves) {
+        decisions++;
+        grades[m.grade] = (grades[m.grade] ?? 0) + 1;
+        if (m.phase !== 'discard') continue;
+        keys[m.reasonKey] = (keys[m.reasonKey] ?? 0) + 1;
+        // The coach's read of both tiles, in percent with one decimal (review.ts).
+        if (m.reasonKey.startsWith('review.discard.lessSafe')) gaps.push(Number(m.reasonParams.actualRisk) - Number(m.reasonParams.bestRisk));
+      }
+    }
+  }
+  gaps.sort((a, b) => a - b);
+  const median = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 0;
+  console.log(`review: ${n} hands of four Club bots, seed prefix ${prefix}, every seat reviewed: ${decisions} decisions (${((Date.now() - started) / 1000).toFixed(0)} s)`);
+  console.log(`grades: ${Object.entries(grades).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+  for (const [k, v] of Object.entries(keys).sort((a, b) => b[1] - a[1])) console.log(`  ${k.padEnd(32)} ${v}`);
+  console.log(`"less safe" lines: ${gaps.length}, median gap in the coach's deal-in read ${median.toFixed(1)} percentage points`);
+}
+
 const args = process.argv.slice(2);
 const flag = (name: string): boolean => {
   const i = args.indexOf(name);
@@ -458,9 +645,22 @@ const option = (name: string): string | undefined => {
   return v;
 };
 const weights = option('--weights');
-if (weights) Object.assign(BOT_WEIGHTS, JSON.parse(weights) as Partial<typeof BOT_WEIGHTS>);
+if (weights) {
+  const parsed = JSON.parse(weights) as Record<string, unknown>;
+  // A key nothing reads (such as the removed proFold or proLean) would run the shipped bots under another name.
+  const unknown = Object.keys(parsed).filter((k) => !(k in BOT_WEIGHTS));
+  if (unknown.length > 0) throw new Error(`--weights: no such weight: ${unknown.join(', ')} (known: ${Object.keys(BOT_WEIGHTS).join(', ')})`);
+  Object.assign(BOT_WEIGHTS, parsed as Partial<typeof BOT_WEIGHTS>);
+}
 if (flag('--gate')) runGate(flag('--record'));
 else if (flag('--record-reference')) recordReference();
+else if (flag('--record-pins')) recordPins();
+else if (flag('--behaviour')) {
+  const prefix = option('--seed') ?? 'behaviour';
+  if (prefix.startsWith('holdout')) throw new Error('holdout seeds are reserved for pre-registered measurements');
+  runBehaviour(countArg(args[0], 2000), prefix);
+}
+else if (flag('--review')) runReview(countArg(args[0], 200), option('--seed') ?? 'review');
 else if (flag('--ligu')) {
   const prefix = option('--seed') ?? 'ligu';
   const tai = countArg(option('--tai'), 4);

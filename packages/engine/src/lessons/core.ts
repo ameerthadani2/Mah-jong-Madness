@@ -238,10 +238,10 @@ export const CORE_LESSONS: Lesson[] = [
         bodyZh: '台灣麻將打過的牌，之後還是可以胡。不過玩家很少聽自己打過的牌，所以對手打過的牌是你最安全的選擇。一張字牌的其他幾張你都看得到時，沒有人能拿它做眼或碰，就是絕對安全。數字牌永遠不算絕對安全：對手手上不用有同一張，也能聽它來湊順子。',
       },
       {
-        title: 'Fold when behind',
-        titleZh: '落後就棄胡',
-        body: 'If you are two or more tiles from ready and someone looks ready, prioritise safe discards over speed. Giving up a slow hand costs nothing; paying for theirs can cost 8 台.',
-        bodyZh: '你還差兩張以上才聽牌，而有人看起來已經聽牌時，先打安全牌，不要再求快。放棄一手慢牌沒有損失；付他的牌可能要 8 台。',
+        title: 'Folding when behind',
+        titleZh: '落後時的棄胡',
+        body: 'If you are two or more tiles from ready and someone looks ready, you may choose to put safe discards before speed (棄胡, folding). Giving up a slow hand costs you its small chance of winning; paying for theirs can cost 8 台. Against the bots in this app, folding like this roughly breaks even, so it is your call. The coach itself never gives up a step towards ready: among the discards that keep it as close, it picks by speed and safety together. The one exception is the last discard of the hand, when nothing can win for you any more: there it names the safest tile.',
+        bodyZh: '你還差兩張以上才聽牌，而有人看起來已經聽牌時，可以選擇先打安全牌，不再求快（棄胡）。放棄一手慢牌，只是放掉它不大的胡牌機會；放槍給他可能要付 8 台。在這個 App 的電腦對局裡，這樣棄胡大約打平，所以由你決定。教練自己從不退後一步：在離聽牌一樣近的牌之間，它同時看速度和安全來選。唯一的例外是這局最後一張打出的牌：那時你已經不可能胡，它會選最安全的牌。',
       },
     ],
   },
@@ -406,8 +406,8 @@ export const CORE_LESSONS: Lesson[] = [
       {
         title: 'Your value honours',
         titleZh: '你的有台字牌',
-        body: 'Your value honours are your seat wind, the prevailing wind and the dragons 中發白. Pairs of these are worth keeping early: a pong is 1 台, or 2 when your seat wind is also the prevailing wind. Lone winds that score nothing for you are usually the first tiles to go. The coach plays the same way: it keeps pairs of value honours and throws lone honours that score nothing first.',
-        bodyZh: '你的有台字牌是你的門風、圈風，還有中發白三元牌。這些牌的對子前期值得留：碰出來就有 1 台，門風剛好也是圈風時是 2 台。對你沒有台的孤張風牌，通常最先打掉。教練也是這樣打：留住有台字牌的對子，先打沒有台的孤張字牌。',
+        body: 'Your value honours are your seat wind, the prevailing wind and the dragons 中發白. Pairs of these are worth keeping early: a pong is 1 台, or 2 when your seat wind is also the prevailing wind. Lone winds that score nothing for you are usually the first tiles to go. The coach also throws such a wind first when the choice is otherwise even, but it never weighs 台 against speed: when it keeps an honour pair, it is because any player’s discard can pong it.',
+        bodyZh: '你的有台字牌是你的門風、圈風，還有中發白三元牌。這些牌的對子前期值得留：碰出來就有 1 台，門風剛好也是圈風時是 2 台。對你沒有台的孤張風牌，通常最先打掉。教練在其他條件一樣時也先打這種風牌，但它從不拿台數跟速度比：它留字牌對子，是因為任何一家打出來都能碰。',
         hand: 'CC SS',
       },
       {

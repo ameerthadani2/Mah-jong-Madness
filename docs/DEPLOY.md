@@ -298,6 +298,8 @@ lists it, with the reason and the accounts that were seated, for 30 days.
 
 When a change touches the table protocol, deploy the server before the app build that carries it, or with it. Since 16 November 2026 the app checks that the table plays a dropped player's turn only after that player's clock has run out. A server from before that date plays a dropped seat at once, so an app built after it would show honest hands in red against it. The first deploy and the first app builds have no such gap; later releases go server first.
 
+A change to any bot tier's decisions (Beginner, Club or Pro, or the coach's policy the bots share) is a table protocol change too, even when no message changes. The phone recomputes every bot move at the end of a hand with the engine its own build carries ([`FAIRNESS.md`](FAIRNESS.md)), and nothing in the welcome says which version of the bots the server runs. A server and a phone on different bot policies disagree on almost every hand at a table with those bots: in December 2026 a phone with the earlier Pro audited a server with the new one, and 29 of 30 honest hands came out red. So such a change goes out as one release: the server and an app build that carries the same engine, with `MIN_BUILD` raised to that build in the same deploy, so no older app joins a table whose bots it would mark red. Phones that have not updated yet are turned away until they do; that is the price of the rule until the fix in [`ROADMAP.md`](ROADMAP.md) (a bot-policy version in the welcome) is built. Before the first public build there are no older phones, so the first release needs none of this.
+
 ## Health and a slow database
 
 `/health` answers 200 `{ok:true, db:"ok", ...}` normally, and 503 `{ok:false, db:"down"}` when

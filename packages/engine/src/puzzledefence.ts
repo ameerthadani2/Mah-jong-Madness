@@ -191,14 +191,14 @@ export function defenceText(p: Pick<DefencePuzzle, 'answer' | 'answers' | 'threa
   const a = p.options.find((o) => o.kind === p.answer)!;
   const others = p.answers.filter((k) => k !== p.answer);
   // The exact count leaves out every hand that waits on a tile the threat threw or let pass, so for
-  // such an answer it is 0 by assumption: quote the coach's own estimate, which is small but not
-  // zero. A dead honour needs no figure (nobody can win on it), and a true zero is said in words.
+  // such an answer it is 0 by assumption: quote the estimate of the read the Club bots use (`waitChance`, the
+  // read the puzzle is judged by), which is small but not zero; the coach's own read is Pro's (`waitChanceEv`). A dead honour needs no figure (nobody can win on it), and a true zero is said in words.
   let numbersEn: string;
   let numbersZh: string;
   if (p.reason === 'theirDiscard' || p.reason === 'passed') {
     const model = a.danger / p.threatLevel;
-    numbersEn = ` If ${who} is ready, the coach puts the chance that ${t} wins for them at ${smallPct(model) ? `about ${smallPct(model)}` : 'under 0.1%'}.`;
-    numbersZh = `如果${whoZh}已經聽牌，教練估計${tz}放槍的機率${smallPct(model) ? `大約${smallPct(model)}` : '不到0.1%'}。`;
+    numbersEn = ` If ${who} is ready, the read the Club bots use puts the chance that ${t} wins for them at ${smallPct(model) ? `about ${smallPct(model)}` : 'under 0.1%'}.`;
+    numbersZh = `如果${whoZh}已經聽牌，照牌友電腦的估計，${tz}放槍的機率${smallPct(model) ? `大約${smallPct(model)}` : '不到0.1%'}。`;
   } else if (p.reason === 'deadHonour') {
     numbersEn = '';
     numbersZh = '';

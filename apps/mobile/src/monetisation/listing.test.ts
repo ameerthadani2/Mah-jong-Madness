@@ -73,25 +73,34 @@ describe('store listings', () => {
     for (const n of Object.values(notes)) expect([...n].length).toBeLessThanOrEqual(500);
   });
 
-  it('says of the Pro bots only what was measured: it folds far more when far from ready, and its edge over Club is small', () => {
+  it('says of the Pro bots only what was measured: every paired run over Club together and the deal-in figures, never a superlative', () => {
+    // Pro's edge over Club is every fresh paired run on the final decisions, pooled by hands (docs/ARCHITECTURE.md):
+    // holdout-r9-a/b/c, holdout-r10-a/b and behaviour-r1, 8,000 hands each, +6.68 points a hand, standard error 0.91,
+    // 95% interval +4.90 to +8.45. The deal-in figures come from `npm run sim -- --behaviour 8000 --seed behaviour-r1`
+    // (two or more tiles from ready: 1.48% of hands against Club's 2.69%).
     const en = section(read('en'), 'Description');
-    expect(en).toMatch(/a pro that folds far more often when its hand is far from ready/);
-    expect(en).not.toMatch(/weighs the value|danger of each discard|strongest|expert/i);
-    expect(section(read('zh-TW'), '說明')).toMatch(/手牌離聽牌還遠時更常棄胡防守的高手/);
-    expect(section(read('zh-TW'), '說明')).not.toMatch(/危險程度/);
-    // The bot descriptions in Settings and the lobby, in both languages, give what held across four measurements
-    // (two or more tiles from ready: roughly 2 to 2.5% deal-in against Club's 3.5 to 4.5%), never one sample's figure.
+    expect(en).toMatch(/a pro that weighs every discard in points, speed against the risk of dealing in/);
+    expect(en).toMatch(/Over six test runs of 8,000 paired hands each, 48,000 in all, the pro scored 6\.7 points a hand more than the club player \(95% interval 4\.9 to 8\.5\)/);
+    expect(en).not.toMatch(/folds far more|strongest|expert|best|beats/i);
+    const zh = section(read('zh-TW'), '說明');
+    expect(zh).toMatch(/在六次各 8,000 局、共 48,000 局的配對測試中，高手每局平均比牌友多得 6\.7 分（95% 信賴區間：4\.9 到 8\.5 分）/);
+    expect(zh).not.toMatch(/更常棄胡防守|最強|更強/);
+    // The bot descriptions in Settings and the lobby, in both languages, and the engine's own, give the same figures.
     const locales = join(__dirname, '..', 'i18n', 'locales');
-    const ranges = { en: ['2 to 2.5%', '3.5 to 4.5%', 'four measurements'], 'zh-TW': ['2% 到 2.5%', '3.5% 到 4.5%', '四次測量'] };
+    const figures = {
+      en: ['1.5% of hands against Club’s 2.7% (8,000 paired hands)', 'six test runs of 8,000 paired hands each, 48,000 in all', '6.7 points a hand more than Club (95% interval 4.9 to 8.5)'],
+      'zh-TW': ['放槍率約 1.5%，牌友則是 2.7%（8,000 局配對測試）', '六次各 8,000 局、共 48,000 局的配對測試', '每局平均比牌友多得 6.7 分（95% 信賴區間：4.9 到 8.5 分）'],
+    };
     for (const lang of ['en', 'zh-TW'] as const) {
       const common = JSON.parse(readFileSync(join(locales, lang, 'common.json'), 'utf8')) as { bots: { pro: string } };
       const settings = JSON.parse(readFileSync(join(locales, lang, 'settings.json'), 'utf8')) as { botAbout: { pro: string } };
       for (const text of [common.bots.pro, settings.botAbout.pro]) {
-        for (const r of ranges[lang]) expect(text, lang).toContain(r);
-        expect(text, lang).not.toMatch(/2\.4%|放槍率 2\.4/);
+        for (const f of figures[lang]) expect(text, lang).toContain(f);
+        // The old claims: a fold Pro no longer makes, and the unconfirmed 35,000-hand figure.
+        expect(text, lang).not.toMatch(/folds far|35,000|24,000|scored 8\.5|多得 8\.5|棄胡防守|四次測量|牌局/);
       }
     }
-    expect(BOT_SKILLS.pro.description).toContain("roughly 2 to 2.5% of the time against Club's 3.5 to 4.5%");
+    for (const f of figures.en) expect(BOT_SKILLS.pro.description).toContain(f);
   });
 
   it('the title is Mahjong Mania: Taiwan 16 and the Chinese name is 麻將狂熱', () => {

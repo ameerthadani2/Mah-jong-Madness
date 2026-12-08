@@ -1,9 +1,35 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, BOT_WEIGHTS, chooseAction, countsFromKinds, newGame, kindFromCode, kindsFromString, NUM_PLAY_KINDS, rankDiscards, readOpponents, readyLookahead, readyWaitAfterDraw, shapeFactor, unseenCounts, waitChance, type Counts, type GameState } from '../src/index';
+import {
+  applyAction,
+  BOT_WEIGHTS,
+  chooseAction,
+  currentShanten,
+  legalActions,
+  shantenAfterClaim,
+  claimRate,
+  countsFromKinds,
+  effectiveAcceptance,
+  kindFromCode,
+  kindOf,
+  kindsFromString,
+  newGame,
+  NUM_PLAY_KINDS,
+  rankDiscards,
+  tenpaiChance,
+  unseenCounts,
+  waitChanceEv,
+  waitContext,
+  winChanceChain,
+  winValue,
+  withRules,
+  type Counts,
+  type GameState,
+} from '../src/index';
 import { setup } from './helpers/state';
 
 const k = kindFromCode;
 const all = (n: number): Counts => new Array<number>(NUM_PLAY_KINDS).fill(n);
+const none = (): boolean[] => new Array<boolean>(NUM_PLAY_KINDS).fill(false);
 
 /** Run `body` with some BOT_WEIGHTS overridden, restoring them after. */
 function withWeights(over: Partial<typeof BOT_WEIGHTS>, body: () => void): void {
@@ -16,158 +42,182 @@ function withWeights(over: Partial<typeof BOT_WEIGHTS>, body: () => void): void 
   }
 }
 
-describe('look-ahead one from ready (proLookahead)', () => {
-  // One set and a pair to make from 4m 5m 1p 9p: one from ready.
-  const hand = countsFromKinds(kindsFromString('45m 1p 9p'));
-
-  it('counts the live tiles of the best wait a ready-making draw leaves', () => {
-    const unseen = all(3);
-    // 1p pairs: throw 9p, two-sided wait on 3m and 6m.
-    expect(readyWaitAfterDraw(hand, 1, unseen, k('1p'))).toBe(6);
-    // 3m makes the set: a single wait on 1p or 9p.
-    expect(readyWaitAfterDraw(hand, 1, unseen, k('3m'))).toBe(3);
-    // The copy just drawn is no longer live: 9p pairs, and the wait is 3m and 6m, three each.
-    expect(readyWaitAfterDraw(hand, 1, unseen, k('9p'))).toBe(6);
-    // A draw that does not make the hand ready is worth nothing.
-    expect(readyWaitAfterDraw(hand, 1, unseen, k('7s'))).toBe(0);
+describe('the win-chance chain (Pro)', () => {
+  it('rises with acceptance and with the wall left, and falls one step further from ready', () => {
+    const quiet = [0, 0, 0];
+    expect(winChanceChain(1, 20, 80, 40, quiet)).toBeGreaterThan(winChanceChain(1, 10, 80, 40, quiet));
+    expect(winChanceChain(1, 10, 80, 56, quiet)).toBeGreaterThan(winChanceChain(1, 10, 80, 20, quiet));
+    expect(winChanceChain(2, 10, 80, 40, quiet)).toBeLessThan(winChanceChain(1, 10, 80, 40, quiet));
+    // No draws left: no win.
+    expect(winChanceChain(0, 8, 80, 0, quiet)).toBe(0);
+    for (const p of [winChanceChain(0, 8, 80, 60, quiet), winChanceChain(6, 40, 80, 60, quiet)]) {
+      expect(p).toBeGreaterThan(0);
+      expect(p).toBeLessThan(1);
+    }
   });
 
-  it('values a wait on tiles that are all in sight at nothing', () => {
-    const unseen = all(3);
-    unseen[k('3m')] = 0;
-    unseen[k('6m')] = 0;
-    expect(readyWaitAfterDraw(hand, 1, unseen, k('1p'))).toBe(0);
-    // Drawing 3m is impossible here, but the single wait it would leave on 1p is still live.
-    expect(readyWaitAfterDraw(hand, 1, unseen, k('6m'))).toBe(3);
-  });
-
-  it('sums each ready-making draw by its unseen copies times the wait it leaves', () => {
-    const unseen = all(3);
-    const accepts = kindsFromString('3m 6m 1p 9p');
-    expect(readyLookahead(hand, 1, unseen, accepts)).toBe(3 * 3 + 3 * 3 + 3 * 6 + 3 * 6);
-  });
-
-  it('is off by default and changes no ranking then; switched on, it can prefer the shape with the better wait', () => {
-    expect(BOT_WEIGHTS.proLookahead).toBe(0);
-    const s = setup({}, ['123m 456m 789m 789m 2p 3s 7s 99s', '', '', ''], 48);
-    const plain = rankDiscards(s, 0, 'pro');
-    withWeights({ proLookahead: 0 }, () => expect(rankDiscards(s, 0, 'pro')).toEqual(plain));
-    withWeights({ proLookahead: 1 }, () => {
-      const on = rankDiscards(s, 0, 'pro');
-      // Same shanten and acceptance reported (the hint shows them), only the score moves.
-      for (const r of on) {
-        const p = plain.find((x) => x.kind === r.kind)!;
-        expect([r.shanten, r.acceptance]).toEqual([p.shanten, p.acceptance]);
-      }
-      expect(on[0].shanten).toBe(1);
-      // The top choice under the look-ahead has the best wait-weighted acceptance of the one-from-ready discards.
-      const counts = countsFromKinds(s.players[0].hand.map((t) => Math.floor(t / 4)));
-      const unseen = unseenCounts(s, 0);
-      const look = (kind: number) => {
-        counts[kind]--;
-        const v = readyLookahead(counts, 5, unseen, on.find((r) => r.kind === kind)!.accepts);
-        counts[kind]++;
-        return v;
-      };
-      const best = Math.max(...on.filter((r) => r.shanten === 1).map((r) => look(r.kind)));
-      expect(look(on[0].kind)).toBe(best);
-      expect(on[0].kind).not.toBe(plain[0].kind);
-    });
+  it('falls when the opponents are likelier to be ready (they may win first)', () => {
+    expect(winChanceChain(1, 12, 80, 40, [0.6, 0.3, 0.3])).toBeLessThan(winChanceChain(1, 12, 80, 40, [0, 0, 0]));
   });
 });
 
-describe('shape read of a wait (proShapeRead)', () => {
-  it('is 1 with three unseen copies around a tile and for an honour', () => {
-    expect(shapeFactor(k('5m'), all(3))).toBeCloseTo(1, 10);
-    expect(shapeFactor(k('1p'), all(3))).toBeCloseTo(1, 10);
-    expect(shapeFactor(k('E'), all(0))).toBe(1);
+describe('claim-aware acceptance (Pro)', () => {
+  it('counts a pair held (pong from any seat) above a chow shape (chow from the left) above a draw-only tile', () => {
+    const unseen = all(2);
+    // 5m 5m: a pong of 5m; 7p 8p: a chow on 6p or 9p; 1s: drawn only (a pair with a second 1s).
+    const hand = countsFromKinds(kindsFromString('55m 78p 1s'));
+    const pong = effectiveAcceptance(hand, false, [k('5m')], unseen);
+    const chow = effectiveAcceptance(hand, false, [k('6p')], unseen);
+    const draw = effectiveAcceptance(hand, false, [k('1s')], unseen);
+    expect(pong).toBeGreaterThan(chow);
+    expect(chow).toBeGreaterThan(draw);
+    expect(draw).toBeCloseTo(2 / 1.6, 10);
+    expect(pong).toBeCloseTo((2 * (1 + claimRate(k('5m')))) / 1.6, 10);
   });
 
-  it('leaves only a pair wait when every shape around the tile is in sight (壁)', () => {
+  it('a ready hand weighs each winning copy by how often it is thrown: honours and terminals most', () => {
+    expect(claimRate(k('E'))).toBeGreaterThan(claimRate(k('2m')));
+    expect(claimRate(k('1p'))).toBe(claimRate(k('E')));
+    expect(claimRate(k('2m'))).toBeGreaterThan(claimRate(k('5s')));
+    const unseen = all(3);
+    const hand = countsFromKinds(kindsFromString('123m 4p'));
+    expect(effectiveAcceptance(hand, true, [k('4p')], unseen)).toBeCloseTo((3 * (1 + claimRate(k('4p')))) / 2.6, 10);
+  });
+});
+
+describe('the danger read (Pro)', () => {
+  const seat = { discards: kindsFromString('E S 1m 9p 2s'), melds: [], flush: false };
+  const read = { ownDiscards: none(), passed: none(), flushSuit: -1 };
+
+  it('reads a seat with five exposed sets as ready, and a longer row as likelier ready', () => {
+    const five = { ...seat, melds: Array.from({ length: 5 }, () => ({ type: 'pong' as const, tiles: [0, 1, 2], concealed: false })) };
+    expect(tenpaiChance(five, 30)).toBe(1);
+    const long = { ...seat, discards: kindsFromString('E S W N C 1m 9p 2s 8s 1p 9m 3m 7p') };
+    expect(tenpaiChance(long, 20)).toBeGreaterThan(tenpaiChance(seat, 50));
+  });
+
+  it('gives a kind with no copy unseen no chance of being a wait', () => {
     const unseen = all(3);
     unseen[k('4m')] = 0;
-    unseen[k('6m')] = 0;
-    // Every shape that waits on 5m needs a 4m or a 6m.
-    expect(shapeFactor(k('5m'), unseen)).toBeCloseTo(0.3 / 1.3, 10);
-    // 1m waits only on 2m 3m: with 2m gone, so is that shape.
-    const edge = all(3);
-    edge[k('2m')] = 0;
-    expect(shapeFactor(k('1m'), edge)).toBeCloseTo(0.3 / 1.3, 10);
-    // More unseen copies around a tile make it more likely to be a wait.
-    expect(shapeFactor(k('5m'), all(4))).toBeGreaterThan(1);
+    const ctx = waitContext(seat, read, new Set());
+    expect(waitChanceEv(ctx, k('4m'), unseen)).toBe(0);
+    expect(waitChanceEv(ctx, k('5m'), unseen)).toBeGreaterThan(0);
   });
 
-  it('is off by default: waitChance and Pro ranking read as before unless switched on', () => {
-    expect(BOT_WEIGHTS.proShapeRead).toBe(0);
-    const s = setup({}, ['123m 456m 789m 123p 55p 7s E N', '', '', ''], 20);
-    // Seat 1 has thrown twelve tiles: it may well be ready.
-    s.players[1].discards = kindsFromString('1m 9p W S 2s 3s 8p 9s 1s 2p 3p F').map((kind) => kind * 4 + 3);
-    const unseen = unseenCounts(s, 0);
-    const read = readOpponents(s, 0)[1];
-    for (let kind = 0; kind < NUM_PLAY_KINDS; kind++) expect(waitChance(read, kind, unseen, false)).toBe(waitChance(read, kind, unseen));
-    const plain = rankDiscards(s, 0, 'pro');
-    withWeights({ proShapeRead: 0 }, () => expect(rankDiscards(s, 0, 'pro')).toEqual(plain));
-    withWeights({ proShapeRead: 1 }, () => {
-      const on = rankDiscards(s, 0, 'pro');
-      for (const r of on) {
-        const p = plain.find((x) => x.kind === r.kind)!;
-        const f = shapeFactor(r.kind, unseen);
-        expect(r.danger).toBeCloseTo(p.danger * f, 10);
-      }
-    });
-    // Club never reads shapes.
-    const club = rankDiscards(s, 0, 'club');
-    withWeights({ proShapeRead: 1 }, () => expect(rankDiscards(s, 0, 'club')).toEqual(club));
-    expect(plain.some((r) => r.danger > 0)).toBe(true);
+  it('reads a seat’s own discard (熟張) as far less likely a wait than the same kind not thrown', () => {
+    const unseen = all(3);
+    const thrown = { ...read, ownDiscards: none() };
+    thrown.ownDiscards[k('5m')] = true;
+    const withOwn = waitContext({ ...seat, discards: [...seat.discards, k('5m')] }, thrown, new Set());
+    const without = waitContext({ ...seat, discards: [...seat.discards, k('5s')] }, read, new Set());
+    expect(waitChanceEv(withOwn, k('5m'), unseen)).toBeLessThan(waitChanceEv(without, k('5m'), unseen) / 3);
   });
 });
 
-/** Every discard decision of a few Club tables (seeded), as states to rank. */
-function discardStates(seeds: number): GameState[] {
-  const out: GameState[] = [];
-  for (let h = 0; h < seeds; h++) {
-    let s = newGame(`model-${h}`);
-    while (s.phase !== 'ended') {
-      for (let q = 0; q < 4; q++) {
-        const a = chooseAction(s, q, { seed: `m${q}`, skill: 'club' });
+describe('what a win is worth (Pro)', () => {
+  it('is 250 points under the default rules, a quarter more for the dealer, and scales with the base and 台', () => {
+    const rules = withRules({});
+    expect(winValue(rules, false)).toBeCloseTo(250, 6);
+    expect(winValue(rules, true)).toBeCloseTo(312.5, 6);
+    expect(winValue(withRules({ basePoints: 200, taiPoints: 40 }), false)).toBeCloseTo(500, 6);
+  });
+});
+
+/**
+ * Seat 0 (dealer, East; East round) to discard. Seat 1 has four exposed pongs, so it looks ready,
+ * and has thrown `safe`.
+ */
+function threatened(hand: string, safe: string): GameState {
+  const s = setup({}, [hand, { hand: '2s 3s 4s E', melds: [{ type: 'pong', tiles: 'WWW' }, { type: 'pong', tiles: 'CCC' }, { type: 'pong', tiles: 'FFF' }, { type: 'pong', tiles: '999s' }] }, '', ''], 30);
+  s.players[1].discards = kindsFromString(safe).map((kind) => kind * 4 + 3);
+  return s;
+}
+
+describe('the expected-points ranking (Pro)', () => {
+  it('between two tiles that keep the same distance and acceptance, throws the safer one', () => {
+    // 1m and 1p are both isolated terminals with two copies unseen; seat 1 has thrown 1p, seat 2 (not last) 1m.
+    const s = threatened('567m 789m 567p 789p 55s 1m 1p E', '1p');
+    s.players[2].discards = [k('1m') * 4 + 2, k('N') * 4 + 3];
+    const ranked = rankDiscards(s, 0, 'pro');
+    const one = (code: string) => ranked.find((r) => r.kind === k(code))!;
+    expect([one('1m').shanten, one('1m').acceptance]).toEqual([one('1p').shanten, one('1p').acceptance]);
+    expect(one('1p').danger).toBeLessThan(one('1m').danger);
+    expect(one('1p').safety).toBeLessThan(one('1m').safety);
+    expect(one('1p').score).toBeGreaterThan(one('1m').score);
+    expect(ranked.indexOf(one('1p'))).toBeLessThan(ranked.indexOf(one('1m')));
+  });
+
+  it('never steps back from the nearest distance, even against a ready-looking opponent', () => {
+    const s = threatened('24677m 3568p 24578s 2m 5p 3s', '4s');
+    const ranked = rankDiscards(s, 0, 'pro');
+    expect(ranked[0].shanten).toBe(Math.min(...ranked.map((r) => r.shanten)));
+    // Ranked by distance first.
+    for (let i = 1; i < ranked.length; i++) expect(ranked[i].shanten).toBeGreaterThanOrEqual(ranked[i - 1].shanten);
+  });
+
+  it('without its deal-in terms (`proDanger` 0) ranks by speed alone, still reporting the danger it reads', () => {
+    const s = threatened('567m 789m 567p 789p 55s 1m 1p E', '1p');
+    s.players[2].discards = [k('1m') * 4 + 2, k('N') * 4 + 3];
+    withWeights({ proDanger: 0 }, () => {
+      const ranked = rankDiscards(s, 0, 'pro');
+      const one = (code: string) => ranked.find((r) => r.kind === k(code))!;
+      // Equal speed and tie-breaks: the lower kind first, though 1m is the more dangerous.
+      expect(one('1m').score).toBe(one('1p').score);
+      expect(ranked.indexOf(one('1m'))).toBeLessThan(ranked.indexOf(one('1p')));
+      expect(one('1m').danger).toBeGreaterThan(one('1p').danger);
+    });
+  });
+
+  it('is deterministic: the same state ranks the same way and the seed never changes the discard', () => {
+    let s = newGame('ev-det');
+    let checked = 0;
+    for (let step = 0; step < 400 && s.phase !== 'ended'; step++) {
+      for (let seat = 0; seat < 4; seat++) {
+        const a = chooseAction(s, seat, { seed: `d${seat}`, skill: 'pro' });
         if (!a) continue;
-        if (s.phase === 'discard') out.push(s);
-        s = applyAction(s, q, a);
+        if (a.type === 'discard') {
+          expect(rankDiscards(s, seat, 'pro')).toEqual(rankDiscards(s, seat, 'pro'));
+          expect(chooseAction(s, seat, { seed: 'other', skill: 'pro' })).toEqual(a);
+          expect(kindOf(a.tile)).toBe(rankDiscards(s, seat, 'pro')[0].kind);
+          checked++;
+        }
+        s = applyAction(s, seat, a);
         break;
       }
     }
-  }
-  return out;
-}
-
-describe('push when close to ready (proPushShanten)', () => {
-  const states = discardStates(6);
-
-  it('is off by default', () => {
-    expect(BOT_WEIGHTS.proPushShanten).toBe(-1);
+    expect(checked).toBeGreaterThan(20);
   });
 
-  it('one from ready and closer, Pro never gives up a tile of acceptance for its lean or 台 terms; further away it ranks as before', () => {
-    let close = 0;
-    let gaveUp = 0;
-    for (const s of states) {
-      const plain = rankDiscards(s, s.turn, 'pro');
-      withWeights({ proPushShanten: 1 }, () => {
-        const on = rankDiscards(s, s.turn, 'pro');
-        const best = Math.min(...on.map((r) => r.shanten));
-        if (best > 1) {
-          expect(on).toEqual(plain);
-          return;
+  it('claims as near to ready as the best claim on offer, and never claims to stand still or step back', () => {
+    let claims = 0;
+    for (let g = 0; g < 8; g++) {
+      let s = newGame(`ev-claims-${g}`);
+      for (let step = 0; step < 3000 && s.phase !== 'ended'; step++) {
+        for (let seat = 0; seat < 4; seat++) {
+          const a = chooseAction(s, seat, { seed: `c${seat}`, skill: 'pro' });
+          if (!a) continue;
+          if (s.phase === 'claim' && (a.type === 'pong' || a.type === 'chi')) {
+            claims++;
+            const before = currentShanten(s, seat, 'pro');
+            const nearest = Math.min(...legalActions(s, seat).filter((x) => x.type === 'pong' || x.type === 'chi').map((x) => shantenAfterClaim(s, seat, x)));
+            expect(shantenAfterClaim(s, seat, a)).toBe(nearest);
+            expect(shantenAfterClaim(s, seat, a)).toBeLessThan(before);
+          }
+          s = applyAction(s, seat, a);
+          break;
         }
-        close++;
-        const top = Math.max(...on.filter((r) => r.shanten === best).map((r) => r.acceptance));
-        expect(on[0].shanten).toBe(best);
-        expect(on[0].acceptance).toBe(top);
-        if (plain[0].shanten === best && plain[0].acceptance < top) gaveUp++;
-      });
+      }
     }
-    expect(close).toBeGreaterThan(50);
-    // Today's Pro does give up acceptance there now and then: that is what the switch changes.
-    expect(gaveUp).toBeGreaterThan(0);
+    expect(claims).toBeGreaterThan(5);
+  });
+
+  it('keeps the plain count of improving copies for the coach, whatever acceptance the chain used', () => {
+    const s = setup({}, ['123m 456m 789m 123p 55p 7s E N', '', '', ''], 30);
+    const club = rankDiscards(s, 0, 'club');
+    for (const r of rankDiscards(s, 0, 'pro')) {
+      const c = club.find((x) => x.kind === r.kind)!;
+      expect([r.shanten, r.acceptance, r.accepts]).toEqual([c.shanten, c.acceptance, c.accepts]);
+    }
+    expect(unseenCounts(s, 0)[k('E')]).toBe(3);
   });
 });

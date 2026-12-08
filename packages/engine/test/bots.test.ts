@@ -1,6 +1,28 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { applyAction, BOT_WEIGHTS, chooseAction, hintFor, isLegal, kindOf, kindsFromString, newGame, rankDiscards, readOpponents, unseenCounts, viewFor, viewToState, waitsFor, type BotSkill, type GameState } from '../src/index';
+import {
+  applyAction,
+  BOT_WEIGHTS,
+  chooseAction,
+  drawsFromSight,
+  drawsLeft,
+  drawsSeen,
+  hintFor,
+  isLegal,
+  kindOf,
+  kindsFromString,
+  legalActions,
+  newGame,
+  rankDiscards,
+  readOpponents,
+  unseenCounts,
+  viewFor,
+  viewToState,
+  waitsFor,
+  withRules,
+  type BotSkill,
+  type GameState,
+} from '../src/index';
 import { coachAction, currentShanten } from '../src/bot';
 import { differingHands, GATE_CHANGE_ADVICE, GATE_HANDS, GATE_MAX_DROP, gateFailures, standing, summarise, termsVerdict, type GateReference } from './helpers/gate';
 import { replayReference, type ReferenceFile } from './helpers/reference';
@@ -124,30 +146,38 @@ describe('bot decisions', () => {
     expect(readOpponents(s, 0)[1].tenpai).toBeLessThan(0.05);
   });
 
-  it('Pro folds against a concealed (門清) hand that has thrown fifteen tiles late in the hand', () => {
+  it('Pro reads a concealed (門清) hand that has thrown fifteen tiles late as a threat, and keeps out of its wait', () => {
     // From the bots assessment probe (concealed_threat): the old model only saw exposed sets, so Pro
-    // threw 3p into a concealed single wait. Seat 1 has thrown 4s, which Pro holds.
+    // threw 3p into a concealed single wait. Pro no longer folds a step back (its expected-points
+    // ranking keeps the nearest distance): it throws the tile it reads as safest at that distance.
     const s = setup({}, ['24677m 3568p 24578s 2m 5p 3s', '111m 999m 111s 999s EEE 3p', '', ''], 10);
     s.players[1].discards = kindsFromString('S W N C F B 1p 9p 2p 4p 7p 6s 3m 5m 4s').map((k) => k * 4 + 3);
+    // It drew a tile before each of its fifteen discards (it has made no claim).
+    s.players[1].draws = s.players[1].discards.length;
     expect(waitsFor(s, 1)).toEqual(kindsFromString('3p'));
+    const ranked = rankDiscards(s, 0, 'pro');
+    const nearest = Math.min(...ranked.map((r) => r.shanten));
     const pro = pick(s, 'pro');
-    expect(pro.kind).toBe(kindsFromString('4s')[0]);
-    expect(pro.danger).toBeLessThan(0.01);
+    expect(pro.shanten).toBe(nearest);
+    expect(pro.kind).not.toBe(kindsFromString('3p')[0]);
+    expect(pro.danger).toBe(Math.min(...ranked.filter((r) => r.shanten === nearest).map((r) => r.danger)));
+    expect(pro.danger).toBeLessThan(ranked.find((r) => r.kind === kindsFromString('3p')[0])!.danger);
   });
 
-  it('Pro folds against a ready-looking opponent when far from ready; Club pushes; with no threat Pro plays for speed', () => {
-    // Three from ready: the only tile seat 1 has thrown (4s) costs a step of shanten.
+  it('against a ready-looking opponent Pro keeps its distance and throws the safest tile at it, where Club goes for speed; with no threat Pro plays for speed', () => {
+    // Three from ready: the only tile seat 1 has thrown (4s) costs a step of shanten, which Pro's
+    // expected-points ranking does not give up (the fold is off), so it throws its safest tile at three.
     const s = threatened('24677m 3568p 24578s 2m 5p 3s', '4s');
     const best = Math.min(...rankDiscards(s, 0, 'club').map((r) => r.shanten));
+    const ranked = rankDiscards(s, 0, 'pro');
     const pro = pick(s, 'pro');
-    expect(pro.kind).toBe(kindsFromString('4s')[0]);
-    // Their own discard (熟張): not a guarantee without furiten, but the safest tile by far.
-    expect(pro.danger).toBeLessThan(0.01);
-    expect(Math.min(...rankDiscards(s, 0, 'pro').map((r) => r.danger))).toBe(pro.danger);
-    expect(pro.shanten).toBe(best + 1);
-    const club = pick(s, 'club');
-    expect(club.shanten).toBe(best);
-    expect(club.danger).toBeGreaterThan(0);
+    expect(pro.shanten).toBe(best);
+    expect(pro.danger).toBe(Math.min(...ranked.filter((r) => r.shanten === best).map((r) => r.danger)));
+    // Club's first choice is one Pro reads as more dangerous.
+    const clubFirst = rankDiscards(s, 0, 'club')[0];
+    expect(clubFirst.shanten).toBe(best);
+    expect(ranked.find((r) => r.kind === clubFirst.kind)!.danger).toBeGreaterThan(pro.danger);
+    expect(pick(s, 'club').danger).toBeGreaterThan(0);
     expect(pick(s, 'beginner').danger).toBe(0); // Beginners never measure danger.
     // Same hand, nobody threatening: Pro takes the efficient discard.
     s.players[1].melds = [];
@@ -192,7 +222,8 @@ describe('bot decisions', () => {
             turns++;
             const top = rankDiscards(s, seat, 'pro')[0];
             expect(coach.tile).toBe(top.tile);
-            expect(kindOf(coach.tile)).toBe(hintFor(s, seat).bestDiscard!.kind);
+            // Except on the hand's last discard, where the hint names the safest tile (hints.ts, lastDiscardPick).
+            if (drawsLeft(s) > 0) expect(kindOf(coach.tile)).toBe(hintFor(s, seat).bestDiscard!.kind);
             expect(chooseAction(s, seat, { skill: 'pro', seed: 'another' })).toEqual(coach);
           }
         }
@@ -216,12 +247,12 @@ describe('bot decisions', () => {
     expect(pro.kind).not.toBe(kindsFromString('1m')[0]);
   });
 
-  it('Pro steers towards a flush (混一色) once it is in reach; Club throws the lone honour first', () => {
-    // Thirteen 筒 and two honours: only 5m and 9s stand between this hand and 混一色.
+  it('Pro no longer steers towards a flush (混一色): like Club it throws the lone honour first', () => {
+    // Thirteen 筒 and two honours: only 5m and 9s stand between this hand and 混一色. Pro's ranking is in
+    // expected points, with what a win is worth on average: it has no separate term for a flush.
     const s = setup({}, ['123p 456p 789p 11p 24p 5m 9s N W', '', '', ''], 30);
-    const offSuit = kindsFromString('5m 9s');
     const pro = rankDiscards(s, 0, 'pro');
-    expect(offSuit).toContain(pro[0].kind);
+    expect(kindsFromString('N W')).toContain(pro[0].kind);
     expect(pro[0].shanten).toBe(Math.min(...pro.map((r) => r.shanten)));
     expect(kindsFromString('N W')).toContain(rankDiscards(s, 0, 'club')[0].kind);
   });
@@ -256,8 +287,65 @@ describe('bot decisions', () => {
       expect(a?.type).toBe('discard');
       expect(kindOf((a as { tile: number }).tile)).not.toBe(east);
     }
+    // Pro's score is in expected points: Club's honour tie-break (0.6 of a tile of acceptance between 北 and
+    // 東 here) is worth about 1.8 points.
     const pro = rankDiscards(s, 0, 'pro');
-    expect(pro.find((r) => r.kind === north)!.score).toBeGreaterThan(pro.find((r) => r.kind === east)!.score + 5);
+    expect(pro[0].kind).toBe(north);
+    expect(pro.find((r) => r.kind === north)!.score).toBeGreaterThan(pro.find((r) => r.kind === east)!.score + 1);
+  });
+});
+
+describe('the tiles left to draw, as the bots count them', () => {
+  it('counted from what the seat sees, they are the wall count at every decision of whole hands', () => {
+    let checked = 0;
+    for (let h = 0; h < 24; h++) {
+      // A dead wall of 8 on every third table, so the count follows the rules.
+      let s = newGame(`draws-seen-${h}`, h % 3 === 2 ? withRules({ deadWallSize: 8 }) : undefined);
+      const skills: BotSkill[] = ['pro', 'club', 'beginner', 'pro'];
+      for (let step = 0; s.phase !== 'ended' && step < 3000; step++) {
+        for (let seat = 0; seat < 4; seat++) {
+          if (legalActions(s, seat).length === 0) continue;
+          expect(drawsFromSight(s, seat), `draws-seen-${h} step ${step} seat ${seat}`).toBe(drawsLeft(s));
+          checked++;
+        }
+        for (let seat = 0; seat < 4; seat++) {
+          const a = chooseAction(s, seat, { seed: `x${seat}`, skill: skills[seat] });
+          if (a) {
+            s = applyAction(s, seat, a);
+            break;
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(1000);
+  });
+
+  it('at a table built without a wall (a puzzle rebuilt from what it shows), Pro counts from what it sees and decides as at the full table', () => {
+    let s = newGame('no-wall');
+    while (!(s.phase === 'discard' && s.players[s.turn].discards.length >= 5)) {
+      for (let seat = 0; seat < 4; seat++) {
+        const a = chooseAction(s, seat, { seed: `x${seat}`, skill: 'club' });
+        if (a) {
+          s = applyAction(s, seat, a);
+          break;
+        }
+      }
+    }
+    const seat = s.turn;
+    // No wall, no wall indexes, and the other seats' hidden hands left empty: only what the seat sees.
+    const bare = {
+      ...s,
+      wall: undefined,
+      drawIndex: undefined,
+      backIndex: undefined,
+      players: s.players.map((p, i) => (i === seat ? p : { ...p, hand: [] })),
+    } as unknown as GameState;
+    expect(drawsLeft(bare)).toBeNaN();
+    expect(drawsSeen(bare, seat)).toBe(drawsLeft(s));
+    const ranked = rankDiscards(bare, seat, 'pro');
+    expect(ranked.every((r) => Number.isFinite(r.score) && Number.isFinite(r.danger))).toBe(true);
+    expect(ranked).toEqual(rankDiscards(s, seat, 'pro'));
+    expect(chooseAction(bare, seat, { skill: 'pro' })).toEqual(chooseAction(s, seat, { skill: 'pro' }));
   });
 });
 
@@ -293,18 +381,16 @@ describe('bot strength gate (the per-hand reference of `npm run sim -- --gate`)'
   // The gate plays fixed seeds, so a run differs from its reference only where the bots changed:
   // it compares hand by hand and allows a drop of GATE_MAX_DROP points a hand (helpers/gate.ts).
   //
-  // What the stored reference shows today, on its 2,000 hands (three Club bots around the test seat):
-  //   1. Pro minus Club: +1.04 pts/hand, se 4.36. No clear difference at 95%.
-  //   2. Pro minus Pro without its deal-in and 台 terms: -2.23 pts/hand, se 3.47. No measurable gain
-  //      from the terms. They change the seat's score in 798 of the 2,000 hands. With them Pro deals
-  //      in on 17.5% of hands against 19.8% without (Club: 19.2%), but it also wins less often
-  //      (25.7% against 26.5%) and the points do not come out ahead. On 3,000 other seeds the
-  //      deal-in counts went the other way (545 with the terms, 520 without), so a lower deal-in
-  //      rate is not established either.
-  // So the terms do change what Pro throws (the constructed states above pin the fold), but they do
-  // not yet show up as points in play. Nothing here says Pro folds better than that. The last test
-  // below holds this reading to the stored numbers: when a tuned Pro changes it, change that test,
-  // this comment, the gate paragraph in docs/ARCHITECTURE.md and the bot descriptions together.
+  // What the stored reference shows today, on its 2,000 hands (three Club bots around the test seat),
+  // recorded on 6 December 2026 when Pro began to rank its discards by expected points:
+  //   1. Pro minus Club: +7.80 pts/hand, se 4.55 (95% interval -1.12 to +16.72). Not clear at 95% on
+  //      these 2,000 hands; on 24,000 held-out paired hands it was +8.49, se 1.27 (docs/ARCHITECTURE.md).
+  //   2. Pro minus Pro without its deal-in terms: -0.08 pts/hand, se 3.79. No measurable gain from the
+  //      terms on these hands. They change the seat's score in 990 of the 2,000 hands; with them Pro
+  //      deals in on 17.9% of hands against 19.6% without (Club: 19.2%), and wins 27.6% against 28.4%.
+  // So the deal-in read changes what Pro throws, but it has not been shown to earn points in play.
+  // The last test below holds this reading to the stored numbers: when a change to Pro moves it, change
+  // that test, this comment, the gate paragraph in docs/ARCHITECTURE.md and the bot descriptions together.
   const ref = JSON.parse(readFileSync(new URL('./fixtures/bot-gate.json', import.meta.url), 'utf8')) as GateReference;
   const same = { proVsClub: ref.proVsClub.perHand, termsVsBare: ref.termsVsBare.perHand };
   /** The series with `points` taken off each of its first `hands` hands. */
@@ -357,26 +443,27 @@ describe('bot strength gate (the per-hand reference of `npm run sim -- --gate`)'
     // The same floor guards the second series.
     const second = strength(gateFailures({ ...same, termsVsBare: lowered(same.termsVsBare, 30, 80) }, ref));
     expect(second).toHaveLength(1);
-    expect(second[0]).toMatch(/without its deal-in and 台 terms is 1\.20 pts\/hand below/);
+    expect(second[0]).toMatch(/without its deal-in terms is 1\.20 pts\/hand below/);
   });
 
   it('fails a Pro that is behind Club at 95%, even when the reference was recorded from it', () => {
-    const losing = same.proVsClub.map((x) => x - 12);
+    // 20 points a hand off each hand: from the stored +7.80 (se 4.55) to -12.20, behind at 95%.
+    const losing = same.proVsClub.map((x) => x - 20);
     expect(standing(losing)).toBe('behind');
     const recordedFromIt = { ...ref, proVsClub: { ...ref.proVsClub, perHand: losing } };
     expect(gateFailures({ ...same, proVsClub: losing }, recordedFromIt)).toEqual(['Pro is behind Club at 95%']);
   });
 
-  it('fails a Pro whose deal-in and 台 terms change no hand, or cost points at 95%', () => {
+  it('fails a Pro whose deal-in terms change no hand, or cost points at 95%', () => {
     // Every term switched off: Pro and Pro without the terms score the same on every hand.
     const inert = same.termsVsBare.map(() => 0);
     const recordedInert = { ...ref, termsVsBare: { ...ref.termsVsBare, perHand: inert } };
     expect(termsVerdict(inert)).toBe('the terms change no hand');
-    expect(gateFailures({ ...same, termsVsBare: inert }, recordedInert)).toEqual(['Pro’s deal-in and 台 terms change no hand: they are switched off or have no effect']);
+    expect(gateFailures({ ...same, termsVsBare: inert }, recordedInert)).toEqual(['Pro’s deal-in terms change no hand: they are switched off or have no effect']);
     const costly = same.termsVsBare.map((x) => x - 12);
     expect(standing(costly)).toBe('behind');
     const recordedCostly = { ...ref, termsVsBare: { ...ref.termsVsBare, perHand: costly } };
-    expect(gateFailures({ ...same, termsVsBare: costly }, recordedCostly)).toEqual(['Pro’s deal-in and 台 terms cost points at 95%']);
+    expect(gateFailures({ ...same, termsVsBare: costly }, recordedCostly)).toEqual(['Pro’s deal-in terms cost points at 95%']);
   });
 
   it('refuses a reference recorded for another number of hands', () => {

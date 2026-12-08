@@ -8,14 +8,17 @@
  * its tiles count as unseen. bots.test.ts checks that every skill decides the
  * same from its own seat view (`viewFor`) as from the full table.
  *
- * Defence (`readOpponents`, `waitChance`, `dealInRisk`): each opponent gets an
+ * Club's defence (`readOpponents`, `waitChance`, `dealInRisk`): each opponent gets an
  * estimated chance of being ready from its exposed sets and discard row, and each
  * tile a chance of being one of its winning tiles from the visible copies, its own
- * discards, tiles it let pass, 筋 and a flush read. Club and Pro lean away from
- * that expected cost; Pro also folds from two or more away from ready against a
- * seat that is probably ready, trading the cost against the win chance it gives
- * up (wall left, own hand value, dealer). Value: Pro keeps value-honour pairs,
- * pongs them, and chases a flush once it is in reach.
+ * discards, tiles it let pass, 筋 and a flush read. Club leans away from that
+ * expected cost.
+ *
+ * Pro (`rankDiscardsEv`, `botEv.ts`) ranks its discards by expected points: the chance
+ * of winning the hand from the distance and the claim-aware acceptance each discard
+ * leaves, times what a win is worth, against each seat's chance of being ready and
+ * waiting on the tile, times what that win would cost. It claims whenever a claim
+ * brings the hand nearer to ready, one from ready included.
  *
  * 嚦咕嚦咕 (`RuleSet.liguTai`): at a table that plays it, every tier measures a hand with no melds on
  * both paths (`liguPath`) and follows seven pairs and a triplet when it is more than
@@ -23,12 +26,14 @@
  * while it follows it, it calls a chow, pong or kong only when that leaves the hand strictly closer to
  * ready. Beginner keeps its noise and its habit of grabbing harmless claims.
  */
-import { countsFromKinds, discardOptions, liguPath, relevantKinds, shanten, TOTAL_SETS, type Counts } from './hand';
+import { countsFromKinds, discardOptions, liguPath, shanten, TOTAL_SETS, type Counts } from './hand';
+import { evaluateDiscards, tenpaiChance, waitChanceEv, waitContext, winValue, type EvOpponent, type EvOption } from './botEv';
 import { type Action, type GameState, type PlayerState, drawsLeft, legalActions } from './game';
+import type { Meld } from './meld';
 import { createRng } from './rng';
 import { playsLigu } from './rules';
 import { prevailingWindKind, seatWindKind } from './scoring';
-import { isHonorKind, KIND_DRAGON, KIND_WIND, kindOf, NUM_PLAY_KINDS, rankOfKind, type Kind, type TileId } from './tiles';
+import { isHonorKind, KIND_DRAGON, KIND_WIND, kindOf, NUM_PLAY_KINDS, NUM_TILES, rankOfKind, type Kind, type TileId } from './tiles';
 
 /** Kinds not visible to `seat`: 4 copies minus own hand, own melds, others' exposed melds, discards and the pending tile. */
 export function unseenCounts(s: GameState, seat: number): Counts {
@@ -50,6 +55,32 @@ export function unseenCounts(s: GameState, seat: number): Counts {
   return unseen;
 }
 
+/**
+ * Drawable tiles left counted from what `seat` sees, without the wall: the tiles it has not seen, less those
+ * the other seats hold face down (16 less 3 per set, and the four of each concealed kong), plus the bonus
+ * tiles nobody has banked, less the dead wall. At any table dealt by the rules this is `drawsLeft`
+ * (bots.test.ts checks it at every decision of whole hands); it is how a table built without a wall (a
+ * puzzle's table, rebuilt from what the puzzle shows) still has a count.
+ */
+export function drawsFromSight(s: GameState, seat: number): number {
+  let hidden = unseenCounts(s, seat).reduce((a, b) => a + b, 0);
+  let banked = 0;
+  for (let i = 0; i < 4; i++) {
+    const p = s.players[i];
+    banked += p.flowers.length;
+    if (i === seat) continue;
+    hidden -= TOTAL_SETS * 3 + 1 - 3 * p.melds.length;
+    for (const m of p.melds) if (m.concealed) hidden -= m.tiles.length;
+  }
+  return Math.max(0, hidden + (NUM_TILES - 4 * NUM_PLAY_KINDS - banked) - s.rules.deadWallSize);
+}
+
+/** Drawable tiles left as the bots count them: `drawsLeft`, or `drawsFromSight` at a table without a wall. */
+export function drawsSeen(s: GameState, seat: number): number {
+  const d = drawsLeft(s);
+  return Number.isFinite(d) ? d : drawsFromSight(s, seat);
+}
+
 export interface DiscardAdvice {
   tile: TileId;
   kind: Kind;
@@ -65,15 +96,17 @@ export interface DiscardAdvice {
   rank?: number;
   /**
    * What `score` holds besides speed, so the coach can say why a tile that keeps fewer improving tiles
-   * ranks first: the points taken off for the expected cost of dealing in (Club's and Pro's lean, Pro's
-   * fold; 0 while nobody looks close to ready) ...
+   * ranks first: the points taken off for the expected cost of dealing in (Club's lean, 0 while nobody
+   * looks close to ready; Pro: its chance of dealing in with the tile times what that would cost).
    */
   safety: number;
-  /** ... the points added for the value-honour pairs and pongs the hand keeps (Pro) ... */
-  valuePairs: number;
-  /** ... and the points added for throwing a tile off the suit of a flush in reach (Pro), with that suit (0 Characters, 1 Dots, 2 Bamboo). */
-  flush: number;
-  flushSuit?: number;
+  /**
+   * Pro: its chance of winning the hand after this discard, which counts the tiles kept by how often other
+   * players' discards bring them, times what a win is worth (`winPoints`); and that if the tile does not
+   * deal in (`speed`, `winPoints` × (1 − `danger`)).
+   */
+  winPoints?: number;
+  speed?: number;
 }
 
 /** Honours that score for `seat` this hand: seat wind, prevailing wind and the three dragons. */
@@ -192,43 +225,8 @@ export function readOpponents(s: GameState, seat: number): OpponentRead[] {
   });
 }
 
-/** Relative weight of the shapes that wait on a suited kind: two-sided 1, edge and closed 0.5. */
-const SHAPE_TWO_SIDED = 1;
-const SHAPE_EDGE_CLOSED = 0.5;
-/** Share of waits on a pair (single or pong wait), which `WAIT_UNSEEN_SUITED` already reads. */
-const SHAPE_PAIR_SHARE = 0.3;
-
-/**
- * How much more or less likely a suited `kind` is to be a wait than when every tile around it is
- * unseen: the shapes that wait on it (two-sided, edge, closed) are counted by the unseen copies of
- * the two tiles each needs, against three copies of each. A shape whose tiles are all in sight
- * cannot be held (壁), so with no shape left only a pair wait remains. 1 for an honour.
- */
-export function shapeFactor(kind: Kind, unseen: Counts): number {
-  if (isHonorKind(kind)) return 1;
-  const r = rankOfKind(kind);
-  const u = (rank: number) => Math.max(0, Math.min(4, unseen[kind - r + rank]));
-  let live = 0;
-  let full = 0;
-  const shape = (a: number, b: number, w: number) => {
-    live += w * u(a) * u(b);
-    full += w * 9;
-  };
-  // Below: x-2, x-1 waits x (two-sided unless it is 1-2, an edge wait on 3).
-  if (r >= 3) shape(r - 2, r - 1, r === 3 ? SHAPE_EDGE_CLOSED : SHAPE_TWO_SIDED);
-  // Above: x+1, x+2 waits x (8-9 is an edge wait on 7).
-  if (r <= 7) shape(r + 1, r + 2, r === 7 ? SHAPE_EDGE_CLOSED : SHAPE_TWO_SIDED);
-  // Closed: x-1, x+1.
-  if (r >= 2 && r <= 8) shape(r - 1, r + 1, SHAPE_EDGE_CLOSED);
-  const pair = SHAPE_PAIR_SHARE * full;
-  return (live + pair) / (full + pair);
-}
-
-/**
- * Chance that `kind` is one of `r`'s winning tiles if that seat is ready. `shapes` also weighs the
- * shapes around a suited kind by their unseen tiles (`shapeFactor`, Pro's `proShapeRead`).
- */
-export function waitChance(r: OpponentRead, kind: Kind, unseen: Counts, shapes = false): number {
+/** Chance that `kind` is one of `r`'s winning tiles if that seat is ready (Club's read). */
+export function waitChance(r: OpponentRead, kind: Kind, unseen: Counts): number {
   const left = Math.max(0, Math.min(3, unseen[kind]));
   let w: number;
   if (isHonorKind(kind)) {
@@ -242,7 +240,6 @@ export function waitChance(r: OpponentRead, kind: Kind, unseen: Counts, shapes =
     if (below && above) w *= SUJI_BOTH_FACTOR;
     else if (below || above) w *= SUJI_FACTOR[rank];
     if (r.flushSuit >= 0) w *= suitOf(kind) === r.flushSuit ? 2.5 : 0.25;
-    if (shapes) w *= shapeFactor(kind, unseen);
   }
   if (r.ownDiscards[kind]) w *= OWN_DISCARD_FACTOR;
   if (r.passed[kind]) w *= PASSED_FACTOR;
@@ -250,16 +247,16 @@ export function waitChance(r: OpponentRead, kind: Kind, unseen: Counts, shapes =
 }
 
 /** Estimated chance that throwing `kind` deals in, summed over the other seats. */
-export function dealInRisk(kind: Kind, reads: readonly OpponentRead[], unseen: Counts, shapes = false): number {
+export function dealInRisk(kind: Kind, reads: readonly OpponentRead[], unseen: Counts): number {
   let total = 0;
-  for (const r of reads) if (r.tenpai > 0) total += r.tenpai * waitChance(r, kind, unseen, shapes);
+  for (const r of reads) if (r.tenpai > 0) total += r.tenpai * waitChance(r, kind, unseen);
   return total;
 }
 
 /** Expected points lost by throwing `kind`: each seat's deal-in chance times what its win would cost. */
-function dealInCost(s: GameState, kind: Kind, reads: readonly OpponentRead[], unseen: Counts, shapes = false): number {
+function dealInCost(s: GameState, kind: Kind, reads: readonly OpponentRead[], unseen: Counts): number {
   let total = 0;
-  for (const r of reads) if (r.tenpai > 0) total += r.tenpai * waitChance(r, kind, unseen, shapes) * (s.rules.basePoints + s.rules.taiPoints * r.valueTai);
+  for (const r of reads) if (r.tenpai > 0) total += r.tenpai * waitChance(r, kind, unseen) * (s.rules.basePoints + s.rules.taiPoints * r.valueTai);
   return total;
 }
 
@@ -268,95 +265,29 @@ function dealInCost(s: GameState, kind: Kind, reads: readonly OpponentRead[], un
 // ---------------------------------------------------------------------------
 
 /**
- * Chance of winning the hand from a shanten (rows 0–4) with a number of draws left in the wall
- * (columns: 0–7, 8–15, …, 56 and more), measured on the same Club tables.
- */
-const WIN_TABLE: readonly (readonly number[])[] = [
-  [0.125, 0.24, 0.32, 0.42, 0.46, 0.54, 0.64, 0.68],
-  [0.016, 0.086, 0.107, 0.14, 0.23, 0.29, 0.4, 0.45],
-  [0.005, 0.03, 0.07, 0.074, 0.124, 0.207, 0.276, 0.367],
-  [0, 0.01, 0.03, 0.06, 0.082, 0.131, 0.223, 0.27],
-  [0, 0, 0.01, 0.03, 0.06, 0.095, 0.147, 0.198],
-];
-
-/** Estimated chance of winning from `sh` shanten with `draws` drawable tiles left. */
-export function winChance(sh: number, draws: number): number {
-  if (sh < 0) return 1;
-  const row = WIN_TABLE[Math.min(sh, WIN_TABLE.length - 1)];
-  const x = Math.max(0, Math.min(row.length - 1, draws / 8 - 0.5));
-  const lo = Math.floor(x);
-  const hi = Math.min(row.length - 1, lo + 1);
-  const p = row[lo] + (row[hi] - row[lo]) * (x - lo);
-  return sh >= WIN_TABLE.length ? p * 0.6 ** (sh - WIN_TABLE.length + 1) : p;
-}
-
-/** Suit holding most of the player's suited tiles (hand and sets), with the counts used to read a flush. */
-function flushShape(p: PlayerState): { suit: number; inSuit: number; honours: number; offSuit: number; open: boolean } {
-  const bySuit = [0, 0, 0];
-  let honours = 0;
-  const kinds = [...p.hand.map(kindOf), ...p.melds.flatMap((m) => m.tiles.slice(0, 3).map(kindOf))];
-  for (const k of kinds) {
-    if (k >= NUM_PLAY_KINDS) continue;
-    if (suitOf(k) >= 0) bySuit[suitOf(k)]++;
-    else honours++;
-  }
-  const suit = bySuit.indexOf(Math.max(...bySuit));
-  const open = p.melds.every((m) => {
-    const k = kindOf(m.tiles[0]);
-    return k >= NUM_PLAY_KINDS || suitOf(k) === -1 || suitOf(k) === suit;
-  });
-  return { suit, inSuit: bySuit[suit], honours, offSuit: bySuit[0] + bySuit[1] + bySuit[2] - bySuit[suit], open };
-}
-
-/**
  * Tuning knobs of the Pro and Club evaluation. Tuned on seed prefix `tune` and reported on other
  * prefixes (see `scripts/simulate.ts`); exported so the tuning runs can vary them.
  */
 export const BOT_WEIGHTS = {
-  /** Pro: score points per point of expected deal-in cost (a light lean, as Club)... */
-  proLean: 3,
-  /** ...against seats estimated at least this likely to be ready (0: every seat). */
-  proLeanTenpai: 0,
-  /** Pro: how strongly the deal-in cost against a likely-ready seat outweighs the speed it would give up (1 = break even). */
-  proFold: 1,
-  /** Pro: a seat counts as likely ready from this estimate. */
-  proFoldTenpai: 0.5,
-  /** Pro: folds only from this shanten (and further). */
-  proFoldShanten: 2,
   /** Club: score points per point of expected deal-in cost (a light lean only)... */
   clubDefence: 3,
   /** ...against seats it reads as likely ready (as the old Club defence: exposed sets and a long row). */
   clubDefenceTenpai: 0.5,
-  /** Pro: score per 台 for keeping a value-honour pair or pong. */
-  proValuePair: 25,
-  /** Pro: score for throwing an off-suit tile once a flush is in reach (scaled by how close). */
-  proFlush: 400,
-  /** Pro: off-suit tiles (hand and sets) at most this many to chase a flush. */
-  proFlushReach: 5,
-  /** Pro: shanten-steps of credit for a value-honour pong or kong (taken even when it only keeps the shape). */
-  proValuePong: 0.5,
+  /**
+   * Pro: weight of the deal-in terms of its expected-points ranking (`rankDiscardsEv`). Each seat's
+   * chance of winning on the tile, at what that win would cost, is counted at this share; the danger the
+   * hint and the review report is the read itself. 0 ranks by speed and Club's tie-breaks only (the gate's
+   * "without the terms" series); 1 counts the read as it stands. Half weight looked better one deviation
+   * at a time on one set of tuning seeds and not on another, and over 8,000 paired hands of whole play
+   * (together with the value honours kept counted in what a win is worth) it was not ahead of 1
+   * (docs/ARCHITECTURE.md), so the read counts in full.
+   */
+  proDanger: 1,
   /**
    * Pro stays concealed (門清) rather than claim from this shanten or closer (Club: 1). At 0 Pro
    * only refuses claims once ready; the old value 2 made the paid Pro lose to the free Club.
    */
   proConcealedShanten: 0,
-  /**
-   * Pro, one from ready: 0 counts a discard's acceptance as the unseen copies of the tiles that make
-   * the hand ready; 1 weights each such tile by the live tiles of the best wait it would leave
-   * (`readyLookahead`), so of two shapes that get ready as often Pro keeps the one with the better wait.
-   */
-  proLookahead: 0,
-  /**
-   * Pro: 0 reads a suited tile's chance of being a wait from its own rank and copies; 1 also counts
-   * the shapes that could wait on it (two-sided, edge and closed) by the unseen copies of their tiles
-   * (`shapeFactor`): a shape whose tiles are all in sight cannot be held, so the wait is less likely.
-   */
-  proShapeRead: 0,
-  /**
-   * Pro pushes from this shanten (after its discard) and closer: the deal-in lean and the 台 terms only
-   * break ties (`PUSH_TIEBREAK`) and never cost a tile of acceptance. -1: never (today's Pro).
-   */
-  proPushShanten: -1,
   /**
    * Every tier: 1 weighs 嚦咕嚦咕 (seven pairs and a triplet) beside five sets and a pair at a table that
    * plays it (`liguFor`); 0 leaves the bots blind to it, as they were before, for the paired comparison
@@ -396,55 +327,9 @@ export function followsLigu(s: GameState, seat: number, skill?: BotSkill): boole
   return liguFor(s, seat) && liguPath(countsFromKinds(s.players[seat].hand.map(kindOf)), TOTAL_SETS, liguMarginOf(skill)).ligu;
 }
 
-/**
- * When Pro pushes (`proPushShanten`), everything after shanten and acceptance (tie-breaks, lean, 台
- * terms) moves a score by at most this, so two such sums differ by less than one tile of acceptance (10).
- */
-const PUSH_TIEBREAK = 4.9;
-
-/**
- * Live tiles of the best wait a one-from-ready hand reaches by drawing `draw`: `counts` is the hand
- * after its discard (3n+1 tiles, one from ready), `draw` a kind that makes it ready. Every discard
- * that keeps the drawn hand ready is tried; the wait is counted in `unseen` copies (less the one
- * drawn), so a wait on tiles all in sight is worth 0. Returns 0 when `draw` does not make it ready.
- */
-export function readyWaitAfterDraw(counts: Counts, setsNeeded: number, unseen: Counts, draw: Kind): number {
-  const c = counts.slice();
-  c[draw]++;
-  let best = 0;
-  for (let d = 0; d < NUM_PLAY_KINDS; d++) {
-    if (c[d] === 0) continue;
-    c[d]--;
-    if (shanten(c, setsNeeded) === 0) {
-      let live = 0;
-      for (const w of relevantKinds(c)) {
-        const left = unseen[w] - (w === draw ? 1 : 0);
-        if (c[w] >= 4 || left <= 0) continue;
-        c[w]++;
-        if (shanten(c, setsNeeded) === -1) live += left;
-        c[w]--;
-      }
-      if (live > best) best = live;
-    }
-    c[d]++;
-  }
-  return best;
-}
-
-/**
- * Look-ahead acceptance of a one-from-ready hand (3n+1 tiles after its discard): the unseen copies
- * of each tile that makes it ready, each weighted by the live tiles of the best wait it leaves
- * (`readyWaitAfterDraw`). Divided by the mean wait over the hands compared, it is on the scale of
- * plain acceptance.
- */
-export function readyLookahead(counts: Counts, setsNeeded: number, unseen: Counts, accepts: readonly Kind[]): number {
-  let total = 0;
-  for (const a of accepts) total += unseen[a] * readyWaitAfterDraw(counts, setsNeeded, unseen, a);
-  return total;
-}
-
 /** Rank every discard for the player whose turn it is. Highest score first. */
 export function rankDiscards(s: GameState, seat: number, skill: BotSkill = 'club'): DiscardAdvice[] {
+  if (skill === 'pro') return rankDiscardsEv(s, seat);
   const p = s.players[seat];
   const setsNeeded = TOTAL_SETS - p.melds.length;
   const counts = countsFromKinds(p.hand.map(kindOf));
@@ -453,110 +338,129 @@ export function rankDiscards(s: GameState, seat: number, skill: BotSkill = 'club
   const defend = skill !== 'beginner';
   const reads = defend ? readOpponents(s, seat) : [];
   const threatened = reads.some((r) => r.tenpai > 0);
-  const values = valueKinds(s, seat);
-  const shapes = skill === 'pro' && BOT_WEIGHTS.proShapeRead > 0;
-  const bestShanten = Math.min(...options.map((o) => o.shanten));
-  // Pro close to ready plays for speed: the lean and the 台 terms only break ties.
-  const push = skill === 'pro' && bestShanten <= BOT_WEIGHTS.proPushShanten;
-  // Everyone but a Beginner leans away from danger a little; a Pro also folds against a seat that is
-  // probably ready, at the exchange rate of the win chance one step of shanten gives up.
-  const lean = !threatened ? 0 : skill === 'pro' ? BOT_WEIGHTS.proLean : skill === 'club' ? BOT_WEIGHTS.clubDefence : 0;
-  const leanFrom = skill === 'club' ? BOT_WEIGHTS.clubDefenceTenpai : BOT_WEIGHTS.proLeanTenpai;
-  const leanOn = reads.filter((r) => r.tenpai > 0 && r.tenpai >= leanFrom);
-  const strong = skill === 'pro' && bestShanten >= BOT_WEIGHTS.proFoldShanten ? reads.filter((r) => r.tenpai >= BOT_WEIGHTS.proFoldTenpai) : [];
-  let perPoint = 0;
-  if (strong.length > 0) {
-    const draws = drawsLeft(s);
-    const speed = Math.max(0.004, winChance(bestShanten, draws) - winChance(bestShanten + 1, draws));
-    perPoint = (BOT_WEIGHTS.proFold * 1000) / (speed * winPoints(s, seat));
-  }
-  const flush = skill === 'pro' ? flushShape(p) : null;
-  const chaseFlush = flush !== null && flush.open && flush.offSuit > 0 && flush.offSuit <= BOT_WEIGHTS.proFlushReach && flush.inSuit >= 8;
-  // Pro one from ready: acceptance weighted by the wait each ready hand would have, rescaled by the
-  // mean wait so that it stays on the scale of plain acceptance.
-  const look = new Map<Kind, number>();
-  if (skill === 'pro' && BOT_WEIGHTS.proLookahead > 0 && bestShanten === 1) {
-    let acc = 0;
-    let weighted = 0;
-    for (const o of options) {
-      if (o.shanten !== 1) continue;
-      counts[o.kind]--;
-      const l = readyLookahead(counts, setsNeeded, unseen, o.accepts);
-      counts[o.kind]++;
-      look.set(o.kind, l);
-      acc += o.acceptance;
-      weighted += l;
-    }
-    const meanWait = weighted / Math.max(1, acc);
-    for (const [k, l] of look) look.set(k, meanWait > 0 ? l / meanWait : 0);
-  }
+  // Club leans away from danger a little; a Beginner does not.
+  const lean = threatened && skill === 'club' ? BOT_WEIGHTS.clubDefence : 0;
+  const leanOn = reads.filter((r) => r.tenpai > 0 && r.tenpai >= BOT_WEIGHTS.clubDefenceTenpai);
   const out: DiscardAdvice[] = [];
   for (const o of options) {
     const tile = p.hand.find((t) => kindOf(t) === o.kind)!;
     let score = -(o.rank ?? o.shanten) * 1000 + o.acceptance * 10;
-    const l = look.get(o.kind);
-    if (l !== undefined) score += BOT_WEIGHTS.proLookahead * 10 * (l - o.acceptance);
-    const speedOnly = score;
-    // Prefer throwing isolated honours/terminals when otherwise equal, but keep honours that score:
-    // the more 台 a pong of it is worth, the longer it stays (東 as the East-round dealer is worth 2).
-    if (isHonorKind(o.kind)) score += skill !== 'beginner' ? 3 - 3 * honourTai(s, seat, o.kind) : 3;
-    else if (rankOfKind(o.kind) === 1 || rankOfKind(o.kind) === 9) score += 2;
-    // Fewer unseen copies → tile is less useful to keep.
-    score += (4 - unseen[o.kind]) * 1;
-    const risk = defend ? dealInRisk(o.kind, reads, unseen, shapes) : 0;
-    // Each term is also kept apart (`safety`, `valuePairs`, `flush`); `score` adds them exactly as before.
+    score += tieBreak(s, seat, o.kind, unseen, skill);
+    const risk = defend ? dealInRisk(o.kind, reads, unseen) : 0;
+    // The lean is also kept apart (`safety`); `score` adds it exactly as before.
     let safety = 0;
-    let valuePairs = 0;
-    let flushPoints = 0;
     if (lean > 0) {
-      const cost = lean * dealInCost(s, o.kind, leanOn, unseen, shapes);
+      const cost = lean * dealInCost(s, o.kind, leanOn, unseen);
       score -= cost;
       safety += cost;
     }
-    if (perPoint > 0) {
-      const cost = perPoint * dealInCost(s, o.kind, strong, unseen, shapes);
-      score -= cost;
-      safety += cost;
-    }
-    if (skill === 'pro') {
-      // 台 value: keep value-honour pairs and pongs, and chase a flush once it is in reach.
-      for (const k of values) {
-        if (counts[k] - (k === o.kind ? 1 : 0) < 2) continue;
-        const kept = BOT_WEIGHTS.proValuePair * honourTai(s, seat, k);
-        score += kept;
-        valuePairs += kept;
-      }
-      if (chaseFlush && suitOf(o.kind) >= 0 && suitOf(o.kind) !== flush!.suit) {
-        const reach = BOT_WEIGHTS.proFlushReach;
-        flushPoints = (BOT_WEIGHTS.proFlush * (reach + 1 - flush!.offSuit)) / reach;
-        score += flushPoints;
-      }
-    }
-    // A smooth cap (tanh) keeps the order of the capped terms, so between tiles of equal acceptance the safer still ranks first.
-    if (push) score = speedOnly + PUSH_TIEBREAK * Math.tanh((score - speedOnly) / PUSH_TIEBREAK);
-    const advice: DiscardAdvice = { tile, kind: o.kind, shanten: o.shanten, acceptance: o.acceptance, accepts: o.accepts, danger: risk, score, safety, valuePairs, flush: flushPoints };
+    const advice: DiscardAdvice = { tile, kind: o.kind, shanten: o.shanten, acceptance: o.acceptance, accepts: o.accepts, danger: risk, score, safety };
     if (o.ligu) advice.ligu = true;
     if (o.rank !== undefined) advice.rank = o.rank;
-    if (flushPoints > 0) advice.flushSuit = flush!.suit;
     out.push(advice);
   }
   return out.sort((a, b) => b.score - a.score || a.kind - b.kind);
 }
 
 /**
- * What a win is worth to `seat` in points, roughly: a quarter of wins are self-drawn (all three
- * pay), the rest by discard; about 1.5 台 plus held value pongs and pairs, and the dealer's 台.
+ * Club's tie-breaks between tiles of equal speed, in score points (10 are one tile of acceptance): throw
+ * isolated honours and terminals first, but keep honours that score (the more 台 a pong of it is worth,
+ * the longer it stays; 東 as the East-round dealer is worth 2), and tiles with fewer unseen copies go
+ * before the rest.
  */
-function winPoints(s: GameState, seat: number): number {
+function tieBreak(s: GameState, seat: number, kind: Kind, unseen: Counts, skill: BotSkill): number {
+  let score = 0;
+  if (isHonorKind(kind)) score += skill !== 'beginner' ? 3 - 3 * honourTai(s, seat, kind) : 3;
+  else if (rankOfKind(kind) === 1 || rankOfKind(kind) === 9) score += 2;
+  score += (4 - unseen[kind]) * 1;
+  return score;
+}
+
+/**
+ * What Pro reads of the table at `seat`'s discard, besides its own hand: the tiles it has not seen, the
+ * draws left and each opponent's read (its chances of being ready and of waiting on each kind, and what a
+ * deal-in to it costs). The tables after each claim on offer differ only in the seat's own hand and sets,
+ * so the claim tie-break reads the table once for all of them (`chooseAction`).
+ */
+export interface ProTableRead {
+  unseen: Counts;
+  draws: number;
+  opponents: EvOpponent[];
+}
+
+export function readTableForPro(s: GameState, seat: number): ProTableRead {
+  const unseen = unseenCounts(s, seat);
+  const reads = readOpponents(s, seat);
+  const draws = drawsSeen(s, seat);
+  const opponents: EvOpponent[] = [];
+  for (const r of reads) {
+    if (r.seat === seat) continue;
+    const q = s.players[r.seat];
+    const pub = { discards: q.discards.map(kindOf), melds: q.melds, flush: r.flushSuit >= 0 };
+    const ctx = waitContext(pub, r, valueKinds(s, r.seat));
+    const cache = new Map<Kind, number>();
+    const wait = (k: Kind): number => {
+      let w = cache.get(k);
+      if (w === undefined) {
+        w = waitChanceEv(ctx, k, unseen);
+        cache.set(k, w);
+      }
+      return w;
+    };
+    opponents.push({ tenpai: tenpaiChance(pub, draws), tableTenpai: r.tenpai, wait, cost: s.rules.basePoints + s.rules.taiPoints * r.valueTai });
+  }
+  return { unseen, draws, opponents };
+}
+
+/**
+ * Pro's ranking (`botEv.ts`): the nearest distance to ready first (it never steps back from it), then the
+ * most expected points, then the lowest kind, so the top pick is deterministic and the coach's discard is
+ * the hint's. `score` is −distance × 10,000 plus the expected points; `danger` the chance of dealing in
+ * with the tile; `safety` the points that chance costs; `acceptance` stays the plain count of improving
+ * copies, as the coach's texts state it. `table` is what Pro reads of the rest of the table.
+ */
+export function rankDiscardsEv(s: GameState, seat: number, table: ProTableRead = readTableForPro(s, seat)): DiscardAdvice[] {
   const p = s.players[seat];
-  const rules = s.rules;
-  let tai = 1.5;
+  const setsNeeded = TOTAL_SETS - p.melds.length;
   const counts = countsFromKinds(p.hand.map(kindOf));
-  for (const k of valueKinds(s, seat)) if (counts[k] >= 2) tai += 0.6 * honourTai(s, seat, k);
-  for (const m of p.melds) if (m.type !== 'chow') tai += honourTai(s, seat, kindOf(m.tiles[0]));
-  const dealerExtra = rules.dealerTai + rules.dealerStreakTai * s.dealerStreak;
-  const payers = seat === s.dealerSeat ? 1 : 1 / 3;
-  return 1.5 * (rules.basePoints + rules.taiPoints * (tai + dealerExtra * payers));
+  const { unseen, draws, opponents } = table;
+  const options = discardOptions(counts, setsNeeded, unseen, liguFor(s, seat) ? liguMarginOf('pro') : undefined);
+  const dealer = seat === s.dealerSeat;
+  const values = evaluateDiscards({
+    counts,
+    options,
+    unseen,
+    draws,
+    value: winValue(s.rules, dealer),
+    opponents,
+    tieBreak: (k) => tieBreak(s, seat, k, unseen, 'pro') / 10,
+    danger: BOT_WEIGHTS.proDanger,
+    allowChi: s.rules.allowChi,
+  });
+  const ev = new Map(values.map((v) => [v.kind, v]));
+  const out: DiscardAdvice[] = options.map((o, i) => {
+    const v = values[i];
+    const advice: DiscardAdvice = {
+      tile: p.hand.find((t) => kindOf(t) === o.kind)!,
+      kind: o.kind,
+      shanten: o.shanten,
+      acceptance: o.acceptance,
+      accepts: o.accepts,
+      danger: v.dealIn,
+      score: -v.distance * 1e4 + v.ev,
+      safety: v.dealInPoints,
+      winPoints: v.winChance * v.value,
+      speed: v.speed,
+    };
+    if (o.ligu) advice.ligu = true;
+    if (o.rank !== undefined) advice.rank = o.rank;
+    return advice;
+  });
+  const of = (a: DiscardAdvice): EvOption => ev.get(a.kind)!;
+  // Expected points are compared to a millionth of a point, so that rounding noise never decides a tie.
+  const key = (a: DiscardAdvice): number => Math.round(of(a).ev * 1e6);
+  out.sort((a, b) => of(a).distance - of(b).distance || key(b) - key(a) || a.kind - b.kind);
+  return out;
 }
 
 /** Shanten of `seat`'s hand as it stands; at a 嚦咕嚦咕 table, on the path `skill` follows (`liguPath`). */
@@ -626,7 +530,13 @@ export interface BotOptions {
 export const BOT_SKILLS: Record<BotSkill, { label: string; labelZh: string; description: string; rating: number }> = {
   beginner: { label: 'Beginner', labelZh: '新手', description: 'Makes efficiency mistakes and never folds. Good for learning the flow.', rating: 800 },
   club: { label: 'Club player', labelZh: '牌友', description: 'Solid tile efficiency, claims when it helps, and leans away from a player who looks ready.', rating: 1400 },
-  pro: { label: 'Pro', labelZh: '高手', description: "Folds far more often than Club when its hand is far from ready: two or more tiles from ready, it deals in roughly 2 to 2.5% of the time against Club's 3.5 to 4.5% (four measurements). In the team's own test of 35,000 paired hands it scored about 3 points a hand more than Club; two later runs of 1,000 and 4,000 hands showed no clear difference. It plays by the policy the coach's advice comes from.", rating: 1900 },
+  pro: {
+    label: 'Pro',
+    labelZh: '高手',
+    description:
+      "Weighs every discard in points: how fast it makes the hand, counting the tiles it can claim from other players’ discards, against the chance of dealing into a player who looks ready. It never breaks up its hand to fold; two or more tiles from ready, it dealt in on 1.5% of hands against Club’s 2.7% (8,000 paired hands). Over six test runs of 8,000 paired hands each, 48,000 in all, it scored 6.7 points a hand more than Club (95% interval 4.9 to 8.5). It plays by the policy the coach’s advice comes from.",
+    rating: 1900,
+  },
 };
 
 /** Decide an action for `seat`, or null if it is not their move. */
@@ -678,9 +588,11 @@ export function chooseAction(s: GameState, seat: number, opts: BotOptions = {}):
   // Any call ends a 嚦咕嚦咕: while it is the nearer path, call only to get strictly closer to ready.
   const ligu = followsLigu(s, seat, skill);
   // Stay concealed (門清) instead of calling when already this close: Club at one from ready, Pro only
-  // once ready (`BOT_WEIGHTS.proConcealedShanten`). Pro at 2 lost to Club; the CI gates (the recorded
+  // once ready (`BOT_WEIGHTS.proConcealedShanten`), except for a kong that brings it no nearer, which
+  // it passes at one from ready as Club does. Pro at 2 lost to Club; the CI gates (the recorded
   // decision replay in bots.test.ts and `npm run sim -- --gate`) fail if it goes back.
-  const valueConcealed = (opts.valueConcealed ?? skill !== 'beginner') && concealed && before <= (skill === 'pro' ? BOT_WEIGHTS.proConcealedShanten : 1);
+  const stayConcealed = (opts.valueConcealed ?? skill !== 'beginner') && concealed;
+  const concealedFrom = (a: Action): number => (skill === 'pro' && a.type !== 'kong' ? BOT_WEIGHTS.proConcealedShanten : 1);
   // Beginners often grab a pong/chi, as long as it does not set them back.
   if (skill === 'beginner') {
     const harmless = (a: Action) => before - shantenAfterClaim(s, seat, a) >= 0;
@@ -688,21 +600,56 @@ export function chooseAction(s: GameState, seat: number, opts: BotOptions = {}):
     if (grab && rng.next() < 0.4) return grab;
   }
   let best: { action: Action; gain: number } | null = null;
+  const tied: Action[] = [];
   for (const a of actions) {
     if (a.type === 'pass' || a.type === 'hu') continue;
     const after = shantenAfterClaim(s, seat, a);
     if (ligu && after >= before) continue;
     let gain = before - after;
     if (a.type === 'kong') gain += 0.5; // extra tai and a replacement draw
-    // Pro: a value-honour pong (or kong) is 台 in hand, worth taking even when it only keeps the shape.
-    if (skill === 'pro' && (a.type === 'pong' || a.type === 'kong') && honourTai(s, seat, kindOf(s.pending!.tile)) > 0) gain += BOT_WEIGHTS.proValuePong;
     // Kongs included: a claimed kong (明槓) exposes the hand just as a pong does and loses 門清.
-    if (valueConcealed) gain -= 1;
+    if (stayConcealed && before <= concealedFrom(a)) gain -= 1;
     if (!greedy || gain > 0) {
-      if (!best || gain > best.gain) best = { action: a, gain };
+      if (!best || gain > best.gain) {
+        best = { action: a, gain };
+        tied.length = 0;
+      }
+      if (gain === best.gain) tied.push(a);
+    }
+  }
+  // Pro: when pongs or chows bring the hand equally near, take the one whose best discard after it is
+  // worth the most expected points (the first on a tie).
+  if (skill === 'pro' && tied.length > 1 && tied.every((a) => a.type === 'pong' || a.type === 'chi')) {
+    let top = -Infinity;
+    // Every claim takes the same tile from the same seat: the rest of the table reads the same after each.
+    let table: ProTableRead | undefined;
+    for (const a of tied) {
+      const after = afterClaim(s, seat, a);
+      table ??= readTableForPro(after, seat);
+      const score = rankDiscardsEv(after, seat, table)[0].score;
+      if (score > top + 1e-6) {
+        top = score;
+        best = { action: a, gain: best!.gain };
+      }
     }
   }
   return best ? best.action : { type: 'pass' };
+}
+
+/** The table as `seat` would have it after taking the pending discard with a pong or chow, about to discard. */
+function afterClaim(s: GameState, seat: number, a: Action): GameState {
+  const pending = s.pending!;
+  const p = s.players[seat];
+  let use: TileId[];
+  if (a.type === 'chi') use = [...a.tiles];
+  else use = p.hand.filter((t) => kindOf(t) === kindOf(pending.tile)).slice(0, 2);
+  const meld: Meld = { type: a.type === 'chi' ? 'chow' : 'pong', tiles: [...use, pending.tile], concealed: false, from: pending.from, claimed: pending.tile };
+  const players = s.players.map((q, i) => {
+    if (i === seat) return { ...q, hand: q.hand.filter((t) => !use.includes(t)), melds: [...q.melds, meld] };
+    if (i === pending.from) return { ...q, discards: q.discards.slice(0, -1) };
+    return q;
+  });
+  return { ...s, players, pending: undefined, phase: 'discard', turn: seat };
 }
 
 /** The coach's pick for `seat`: the move hints recommend and the review grades against. */

@@ -104,7 +104,7 @@ describe('engine reason keys', () => {
 
   it('fills templates and leaves an unknown placeholder visible', () => {
     expect(fillTemplate('%{a} and %{b}', { a: 1 })).toBe('1 and %{b}');
-    expect(formatEngineReason('review.discard.best', { actualName: '北' }, 'zh-TW')).toBe('打 北 是效率最高的選擇。');
+    expect(formatEngineReason('review.discard.best', { actualName: '北' }, 'zh-TW')).toBe('打 北 跟教練的選擇一樣，也是有效率的打法：離聽牌最近，進張也差不多最多。');
     expect(formatEngineReason('no.such.key', {})).toBe('no.such.key');
   });
 

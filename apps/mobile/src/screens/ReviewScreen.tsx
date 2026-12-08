@@ -18,6 +18,8 @@ import { useT } from '../i18n';
 const GRADE_STYLE: Record<MoveGrade, { tone: 'ok' | 'gold' | 'neutral' | 'danger'; icon?: IconName }> = {
   best: { tone: 'ok', icon: 'star' },
   good: { tone: 'ok', icon: 'check' },
+  // A move the lessons leave to the player's judgement, where the coach plays otherwise: neither praised nor faulted.
+  choice: { tone: 'neutral' },
   inaccuracy: { tone: 'gold' },
   mistake: { tone: 'danger' },
   blunder: { tone: 'danger' },

@@ -128,7 +128,8 @@ export function claimText(p: Pick<ClaimPuzzle, 'answer' | 'discard' | 'shantenBe
   const stepsZh = !closer ? (after === 0 ? `這樣還是聽牌，和不${verb}一樣` : `這樣還是差 ${after} 張聽牌，和不${verb}一樣`) : after === 0 ? '這樣就聽牌' : `從差 ${p.shantenBefore} 張聽牌變成差 ${after} 張`;
   const waitEn = after === 0 && a.waits ? ` It leaves ${a.acceptance} live winning ${a.acceptance === 1 ? 'tile' : 'tiles'}.` : '';
   const waitZh = after === 0 && a.waits ? `聽 ${a.acceptance} 張。` : '';
-  // A pong that brings the hand no closer is taken for its 台: said so, not as an extra.
+  // A pong that brings the hand no closer is right for its 台: said so, not as an extra. The coach never makes such a
+  // pong, so this explains an accepted alternative to its answer (puzzle_explanations.test.ts), never the answer itself.
   const valueEn = valuePong ? ` The pong of ${tileEn(p.discard)} is ${closer ? 'also ' : ''}worth ${valuePong} 台.` : '';
   const valueZh = valuePong ? `${tileZh(p.discard)}的刻子${closer ? '還' : ''}有 ${valuePong} 台。` : '';
   const kongEn = a.type === 'kong' ? ' A kong also brings a replacement tile from the back of the wall.' : '';

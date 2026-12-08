@@ -3,7 +3,8 @@
  *
  * Lessons in the 'defence' track, going deeper than the core 'defence' introduction: reading
  * exposed sets, reading the discard pool (Taiwanese rules have no furiten), honours and terminals,
- * when to fold or push with the coach's danger model (bot.ts readOpponents / waitChance / dealInRisk), and end-of-wall play.
+ * how the coach weighs danger (botEv.ts tenpaiChance / waitChanceEv) and when folding is the player's own call, and end-of-wall play.
+ * Every sentence that says what "the coach" does is checked against the coach's own read or ranking in lessons.test.ts.
  * Every quiz answer is the engine's unique best discard or the only tile that completes the hand;
  * see lessons.test.ts.
  */
@@ -122,8 +123,8 @@ export const DEFENCE_LESSONS: Lesson[] = [
       {
         title: 'What the coach assumes',
         titleZh: '教練的假設',
-        body: 'The coach treats a kind an opponent has thrown themselves as safe against that opponent, because players rarely wait on what they threw. It is a useful shortcut, not a rule: a suited tile they threw long ago can still finish a chow, as the last quiz showed. Against a player with four sets out late in the hand, a dead honour is safer than a middle tile they threw ten turns ago.',
-        bodyZh: '教練把對手自己打過的牌，當作對他安全的牌，因為玩家很少聽自己打過的牌。這是好用的捷徑，不是規則：很早以前打過的數字牌，還是可能湊成順子，就像剛才的練習。牌局後段碰到亮出四組的玩家，一張已經死掉的字牌，比他十巡前打過的中張更安全。',
+        body: 'The coach rates a kind an opponent has thrown themselves as nearly safe against that opponent, because players rarely wait on what they threw. It is a useful shortcut, not a rule: a suited tile they threw long ago can still finish a chow, as the last quiz showed. Against a player with four sets out late in the hand, a dead honour is safer than a middle tile they threw ten turns ago.',
+        bodyZh: '教練把對手自己打過的牌，當作對他幾乎安全的牌，因為玩家很少聽自己打過的牌。這是好用的捷徑，不是規則：很早以前打過的數字牌，還是可能湊成順子，就像剛才的練習。牌局後段碰到亮出四組的玩家，一張已經死掉的字牌，比他十巡前打過的中張更安全。',
       },
       {
         title: 'Practice: a nearly dead honour',
@@ -213,8 +214,8 @@ export const DEFENCE_LESSONS: Lesson[] = [
     title: 'Fold or push',
     titleZh: '棄胡還是衝',
     minutes: 4,
-    summary: 'Decide each turn whether your hand is worth the risk. Learn how the coach rates danger from the table, and when it gives up speed for safety.',
-    summaryZh: '每一巡都要判斷這手牌值不值得冒險。學會教練怎麼從桌面判斷危險，以及它什麼時候放棄速度、改打安全牌。',
+    summary: 'Decide each turn whether your hand is worth the risk. Learn how the coach rates danger from the table, how it trades speed for safety without ever giving up a step, and why folding is your own call.',
+    summaryZh: '每一巡都要判斷這手牌值不值得冒險。學會教練怎麼從桌面判斷危險、怎麼在不退後一步的前提下拿速度換安全，以及為什麼棄胡要由你自己決定。',
     steps: [
       {
         title: 'What a deal-in costs',
@@ -225,22 +226,22 @@ export const DEFENCE_LESSONS: Lesson[] = [
       {
         title: 'Who the coach counts as a threat',
         titleZh: '教練眼中的威脅',
-        body: 'The coach estimates, for each opponent, the chance they are ready, only from what the table shows: how many sets they have exposed (a concealed kong counts, since you can see it is a kong) and how long their discard row is. Four sets out is about 90%; three sets about 40% early and 80% late; a hand with nothing exposed starts near 0 and passes 50% after about twelve discards. The figures were measured on thousands of bot hands.',
-        bodyZh: '教練只根據桌面上看得到的東西，估計每一家已經聽牌的機率：亮了幾組（暗槓也算，因為看得出那是一組槓），以及打了幾張牌。亮四組大約九成；亮三組，前段大約四成、後段八成；什麼都沒亮的牌一開始接近零，打到十二張左右就超過一半。這些數字是從上千局電腦對局量出來的。',
+        body: 'The coach estimates, for each opponent, the chance they are ready, only from what the table shows: how many sets they have exposed (a concealed kong counts, since you can see it is a kong), how long their discard row is, how much of the wall is left, and which kinds of tiles they have been throwing. On the bots’ own tables its estimate averages above 90% for four sets out; for three sets, about a third early in the hand and about 80% late; for a hand with nothing exposed, near 0 at first and about 40% after twelve discards. When it puts some player at one chance in four or more, its hints say that player may be close to ready.',
+        bodyZh: '教練只根據桌面上看得到的東西，估計每一家已經聽牌的機率：亮了幾組（暗槓也算，因為看得出那是一組槓）、打了幾張牌、牌牆還剩多少，以及他都打些什麼牌。在電腦對局裡，亮四組平均超過九成；亮三組，前段大約三成、後段大約八成；什麼都沒亮的牌一開始接近零，打到十二張左右大約四成。只要它估計某一家有四分之一以上的機會已經聽牌，提示就會說那一家可能快聽牌了。',
         hand: 'CCC EEE 789s 456p',
       },
       {
         title: 'How dangerous each tile is',
         titleZh: '每張牌有多危險',
-        body: 'If an opponent is ready, how likely is each tile to be one of their winning tiles? A tile they threw themselves almost never is, and a tile someone threw after their last discard, which they did not win on, only a little more often. An honour only finishes a pair or a pong, so it is safe once every other copy is visible and nearly safe with one left. Suited tiles are riskier towards the middle (3 to 7) and when more copies are unseen; a tile three away from one they threw (筋, a 1 behind their 4) is safer. If their exposed sets are all one suit and their discards avoid it, that suit is much more dangerous. The coach multiplies by the chance they are ready and adds up over the opponents.',
-        bodyZh: '如果對手已經聽牌，你手上每張牌有多大機會是他要的？他自己打過的牌幾乎不會是，他上一次打牌之後別人打過、他沒有胡的牌也只是稍微多一點。字牌只能湊對或碰，其他幾張都看得到就安全，只剩一張也差不多安全。數字牌越靠中間（3到7）、看不到的張數越多就越危險；跟他打過的牌相差三的牌（他打過 4，你的 1）比較安全。如果他亮出的牌都是同一門，打出來的牌又避開那一門，那一門就特別危險。教練把這個機率乘上他聽牌的機率，再把每一家加起來。',
+        body: 'If an opponent is ready, how likely is each tile to be one of their winning tiles? A tile they threw themselves almost never is, and a tile someone threw after their last discard, which they did not win on, only a little more often. An honour only finishes a pair or a pong, so it is safe once every other copy is visible and nearly safe with one left. Suited tiles are riskier towards the middle (3 to 7) and when more copies are unseen; a tile three away from one they threw (筋, a 1 behind their 4) is safer. The coach reads these clues for each tile, weighs the result by the chance that player is ready, and combines the opponents into one chance of dealing in. One more clue is yours to read, because the coach’s read does not pick it up: if their exposed sets are all one suit and their discards avoid it, that suit is more dangerous.',
+        bodyZh: '如果對手已經聽牌，你手上每張牌有多大機會是他要的？他自己打過的牌幾乎不會是，他上一次打牌之後別人打過、他沒有胡的牌也只是稍微多一點。字牌只能湊對或碰，其他幾張都看得到就安全，只剩一張也差不多安全。數字牌越靠中間（3到7）、看不到的張數越多就越危險；跟他打過的牌相差三的牌（他打過 4，你的 1）比較安全。教練對每張牌讀這些線索，乘上那一家聽牌的機率，再把各家合起來，算出放槍的機率。還有一條線索要靠你自己看，因為教練的估計沒有算進去：如果他亮出的牌都是同一門，打出來的牌又避開那一門，那一門就比較危險。',
         hand: 'C 1m 5p',
       },
       {
         title: 'When to fold, when to push',
         titleZh: '什麼時候棄胡，什麼時候衝',
-        body: 'The coach leans towards the safer of two similar discards whenever someone may be ready. It folds (棄胡) outright when it is two or more tiles from ready and an opponent is probably ready: it weighs what the dangerous tile costs on average (the chance of dealing in times what their hand would cost you) against the chance of winning it would give up, which depends on how far it is from ready, how much of the wall is left, its own hand value and who is dealer. Ready or one away, it keeps pushing; with no threat at all it plays for speed.',
-        bodyZh: '只要有人可能聽牌，教練在差不多好的牌之間會選比較安全的。差兩張以上才聽牌、而且有對手很可能已經聽牌時，教練就棄胡：它比較打危險牌平均要付出的代價（放槍的機率乘上對方那手牌的價值）和放棄的胡牌機會，後者要看自己離聽牌還差幾張、牌牆還剩多少、自己的牌值多少、誰是莊家。已經聽牌或只差一張聽牌就繼續衝；完全沒有威脅時專心求快。',
+        body: 'The coach never gives up a step towards ready to play safe. Among the discards that keep it as close to ready, it weighs speed against safety in points: the chance of winning each one leaves, against the chance of dealing in times what the winner’s hand would cost. So it often throws the safer of two similar tiles, but it never breaks up its hand to fold, except on the last discard of the hand (see “The end of the wall”). Folding (棄胡) is your call: when you are two or more tiles from ready and someone looks ready, giving up the hand and throwing only safe tiles is sound mahjong. Against the bots in this app it roughly breaks even: an earlier coach that folded that way dealt in less often, but also won less often, and scored about the same. When the tile you throw is clearly safer than the coach’s (at least one percentage point less likely to deal in, by its read), the hand review marks the fold as your call, not a mistake, and says what the coach would have thrown. When the coach’s tile was about as safe, a fold gains nothing, and the review says so and counts the lost step as a mistake.',
+        bodyZh: '教練從不為了安全退後一步。在離聽牌一樣近的打法之間，它用點數比較速度和安全：每種打法留下的胡牌機會，對上放槍的機率乘上對方那手牌的價值。所以它常常在差不多的兩張牌之間選比較安全的，但從不為了棄胡拆牌，只有這局最後一張打出的牌例外（見「牌尾的打法」）。要不要棄胡由你決定：差兩張以上才聽牌、又有人看起來已經聽牌時，放棄這手、只打安全牌，是正統的打法。在這個 App 的電腦對局裡，這樣做大約打平：以前那樣棄胡的教練放槍比較少，但胡牌也比較少，得分差不多。你打的牌明顯比教練的安全時（照它的估計，放槍機率至少低一個百分點），覆盤會把這樣的棄胡標成「由你判斷」，不算失誤，並說明教練會打哪一張。教練的牌差不多一樣安全時，棄胡沒有好處，覆盤會說明，並把退後的那一步算成失誤。',
       },
       {
         title: 'Practice: ready against four sets',
@@ -265,8 +266,8 @@ export const DEFENCE_LESSONS: Lesson[] = [
       {
         title: 'Practice: count your tiles from ready first',
         titleZh: '練習：先算離聽牌還差幾張',
-        body: 'Before you decide, know how far you are. Nobody has called yet, so every threat is 0 and this turn is about speed.',
-        bodyZh: '做決定之前，先搞清楚自己還差多少。還沒有人吃碰，每一家的威脅都是 0，所以這一巡求快就好。',
+        body: 'Before you decide, know how far you are. Nobody has called and it is early, so nobody is likely to be ready yet, and this turn is about speed.',
+        bodyZh: '做決定之前，先搞清楚自己還差多少。還沒有人吃碰，又還在前段，應該還沒有人聽牌，所以這一巡求快就好。',
         quiz: {
           prompt: 'Best discard?',
           promptZh: '最好打哪一張？',
@@ -302,8 +303,8 @@ export const DEFENCE_LESSONS: Lesson[] = [
       {
         title: 'The last discard',
         titleZh: '最後一張打出的牌',
-        body: 'If you draw the last tile and cannot win, your discard is the last thing that happens: it cannot help you any more, it can only deal in. Being ready is worth nothing now, so throw the safest tile you have, even if it breaks your hand. In the last few turns, count the draws you have left: a hand two from ready with only a couple of draws to come will rarely finish, so start folding earlier.',
-        bodyZh: '你摸到最後一張又不能胡，你打的那張就是這局的最後一個動作：它已經幫不了你，只可能放槍。這時聽牌也沒有用了，就打最安全的牌，拆牌也沒關係。最後幾巡要算一算自己還能摸幾張：還差兩張才聽牌、只剩一兩次摸牌，幾乎胡不了，應該早一點開始棄胡。',
+        body: 'If you draw the last tile and cannot win, your discard is the last thing that happens: it cannot help you any more, it can only deal in. Being ready is worth nothing now, so throw the safest tile you have, even if it breaks your hand. The coach does the same: on that discard it names the safest tile, and the hand review judges it on safety alone. In the last few turns, count the draws you have left: a hand two from ready with only a couple of draws to come will rarely finish, so start folding earlier.',
+        bodyZh: '你摸到最後一張又不能胡，你打的那張就是這局的最後一個動作：它已經幫不了你，只可能放槍。這時聽牌也沒有用了，就打最安全的牌，拆牌也沒關係。教練也是這樣：這一張它會提示最安全的牌，覆盤也只看安全來評。最後幾巡要算一算自己還能摸幾張：還差兩張才聽牌、只剩一兩次摸牌，幾乎胡不了，應該早一點開始棄胡。',
       },
       {
         title: 'The dealer at the end',

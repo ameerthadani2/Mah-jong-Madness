@@ -13,7 +13,8 @@
     "coverage": "COVERAGE=1 vitest run --coverage",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "sim": "tsx scripts/simulate.ts"
+    "sim": "tsx scripts/simulate.ts",
+    "detcheck": "tsx scripts/detcheck.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

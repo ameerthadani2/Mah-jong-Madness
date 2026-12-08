@@ -39,8 +39,8 @@ export const VALUE_LESSONS: Lesson[] = [
       {
         title: 'When the call is still right',
         titleZh: '什麼時候還是該吃碰',
-        body: 'The coach calls when a 吃 or 碰 brings it a step closer to ready, because a slow closed hand often wins nothing at all. Once it is ready it stops calling: every tile it draws is now a chance at 門清自摸. A 碰 on a value honour (your seat wind, the prevailing wind or a dragon) also pays back 1 台 of its own.',
-        bodyZh: '吃碰能讓手牌離聽牌更近一步時，教練就會吃碰，因為慢吞吞的門清牌常常根本胡不了。一旦聽牌，教練就不再吃碰：之後每一摸都是門清自摸的機會。碰有台的字牌（門風、圈風或三元牌）本身也會補回 1 台。',
+        body: 'The coach calls when a 吃 or 碰 brings it a step closer to ready, because a slow closed hand often wins nothing at all. Once a concealed hand is ready it stops calling: every tile it draws is now a chance at 門清自摸. A 碰 on a value honour (your seat wind, the prevailing wind or a dragon) also pays back 1 台 of its own.',
+        bodyZh: '吃碰能讓手牌離聽牌更近一步時，教練就會吃碰，因為慢吞吞的門清牌常常根本胡不了。門清的牌一旦聽牌，教練就不再吃碰：之後每一摸都是門清自摸的機會。碰有台的字牌（門風、圈風或三元牌）本身也會補回 1 台。',
         hand: '123m 456m 78p 23s 55s CC N 9s',
       },
       {
@@ -92,8 +92,8 @@ export const VALUE_LESSONS: Lesson[] = [
       {
         title: 'When to commit',
         titleZh: '什麼時候做一色',
-        body: 'Count the tiles of your longest suit. With eleven or more, the coach leans towards throwing the other suits first, as long as no exposed set already rules the flush out. With fewer, a flush usually costs more speed than it pays.',
-        bodyZh: '數一數你最多的那種花色有幾張。有十一張以上，而且亮出的牌沒有破壞一色時，教練就會傾向先打其他花色。張數不夠的話，做一色通常犧牲的速度比換來的台還多。',
+        body: 'Count the tiles of your longest suit. With eleven or more, and no exposed set that already rules the flush out, it is worth throwing the other suits first when that costs you no step towards ready. With fewer, a flush usually costs more speed than it pays. This is your judgement: the coach plays for speed and safety and does not weigh 台 against speed, so it will not steer towards a flush, and the review marks a flush throw like this as your call.',
+        bodyZh: '數一數你最多的那種花色有幾張。有十一張以上，而且亮出的牌沒有破壞一色時，只要不會讓你離聽牌更遠，就值得先打其他花色。張數不夠的話，做一色通常犧牲的速度比換來的台還多。這要靠你自己判斷：教練只求快和安全，不拿台數跟速度比，所以不會刻意做一色；覆盤會把這樣的打法標成「由你判斷」。',
         hand: '123m 456m 789m 235m EE CC 7p',
       },
       {
@@ -132,10 +132,10 @@ export const VALUE_LESSONS: Lesson[] = [
         quiz: {
           prompt: 'Best discard?',
           promptZh: '最好打哪一張？',
-          hand: '234m 567m 88m 234p 678p 345s',
-          answer: '7m',
-          explanation: 'Throw 7m, a 萬 tile. Chasing 萬 would mean breaking 234p, 678p and 345s, three finished sets, for a flush that is still far away. Without the 7m, 23456m and 88m wait on 1m, 4m or 7m: 10 tiles. Throw 2m or 8m instead and you wait on 2m, 5m or 8m: 8.',
-          explanationZh: '打 7m，就算它是萬子。想做萬子一色，就得拆掉 234p、678p 和 345s 三組已經湊好的順子，離一色還很遠。打掉 7m，23456m 加 88m 聽 1m、4m、7m：10 張。改打 2m 或 8m 的話聽 2m、5m、8m：8 張。',
+          hand: '23m 567m 88m 9m 234p 678p 345s',
+          answer: '9m',
+          explanation: 'Throw 9m, a 萬 tile. Chasing 萬 would mean breaking 234p, 678p and 345s, three finished sets, for a flush that is still far away. Without the 9m, 23m waits on 1m or 4m: 8 tiles. Any other discard leaves you short of ready.',
+          explanationZh: '打 9m，就算它是萬子。想做萬子一色，就得拆掉 234p、678p 和 345s 三組已經湊好的順子，離一色還很遠。打掉 9m，23m 聽 1m、4m：8 張。打其他任何一張都還沒聽牌。',
         },
       },
     ],
@@ -233,8 +233,8 @@ export const VALUE_LESSONS: Lesson[] = [
       {
         title: 'Keep value pairs, throw the rest',
         titleZh: '留有台的對子',
-        body: 'The coach prefers to keep a pair of your winds or of a dragon, since it can become a 1-台 pong, and lets go of lone honours that score nothing for you first. An honour nobody needs is the easiest early discard; a value honour is worth holding a little longer.',
-        bodyZh: '教練會盡量留住自己門風、圈風或三元牌的對子，因為它可能碰成 1 台的刻子；對你沒台的孤張字牌就先打。沒人要的字牌最適合早點打掉，有台的字牌可以多留一陣子。',
+        body: 'A pair of your winds or of a dragon can become a 1-台 pong, so it is worth keeping when it costs no speed, and lone honours that score nothing for you go first. An honour nobody needs is the easiest early discard; a value honour is worth holding a little longer. The coach does not weigh 台 against speed: it keeps an honour pair when any player’s discard is likely to complete it, and only prefers a value honour over a guest wind when the choice is otherwise even.',
+        bodyZh: '自己門風、圈風或三元牌的對子，可能碰成 1 台的刻子，不影響速度時值得留；對你沒台的孤張字牌就先打。沒人要的字牌最適合早點打掉，有台的字牌可以多留一陣子。教練不拿台數跟速度比：它留字牌對子，是因為別人打出來就能碰；只有在其他條件一樣時，它才會先留有台的字牌、先打客風。',
         hand: 'CC 99s 123m 456m 345s 678s N',
       },
       {
@@ -388,8 +388,8 @@ export const VALUE_LESSONS: Lesson[] = [
       {
         title: 'When the single wait is right',
         titleZh: '什麼時候該聽單張',
-        body: 'Count live tiles, not shapes. A two-sided wait whose tiles already sit in the discards and exposed melds can have fewer left than a 單騎 on a fresh tile, and then the single wait is faster as well as worth 獨聽. Unless it is defending, the coach picks the wait with the most unseen winning tiles.',
-        bodyZh: '要數還沒出現的牌，不是只看牌型。兩面聽的牌如果大多已經被打出來或在別人亮出的牌裡，剩下的可能比單騎一張還沒出現的牌更少，這時聽單張不但比較快，還多獨聽 1 台。除非在防守，教練都會選還沒出現的胡牌張最多的聽法。',
+        body: 'Count live tiles, not shapes. A two-sided wait whose tiles already sit in the discards and exposed melds can have fewer left than a 單騎 on a fresh tile, and then the single wait is faster as well as worth 獨聽. The coach counts winning tiles one step further, by how likely other players are to throw them: honours and terminals are thrown most, so a wait on one of them can beat a wait with a few more unseen tiles. It also weighs how safe each discard is.',
+        bodyZh: '要數還沒出現的牌，不是只看牌型。兩面聽的牌如果大多已經被打出來或在別人亮出的牌裡，剩下的可能比單騎一張還沒出現的牌更少，這時聽單張不但比較快，還多獨聽 1 台。教練算胡牌張還多想一步：看別人有多可能打出來。字牌和么九牌最常被打出來，所以聽這種牌，有時勝過多聽幾張的聽法。它也會考慮每張牌打出去安不安全。',
         hand: '123m 456m 789p 234s 55s 79s',
       },
       {

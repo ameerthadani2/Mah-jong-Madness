@@ -28,7 +28,7 @@
   "botAbout": {
     "beginner": "Makes efficiency mistakes and never folds. Good for learning the flow.",
     "club": "Solid tile efficiency, claims when it helps, and leans away from a player who looks ready.",
-    "pro": "Folds far more often than Club when its hand is far from ready: two or more tiles from ready, it deals in roughly 2 to 2.5% of the time against Club's 3.5 to 4.5% (four measurements). In the team's own test of 35,000 paired hands it scored about 3 points a hand more than Club; two later runs of 1,000 and 4,000 hands showed no clear difference. It plays by the policy the coach's advice comes from."
+    "pro": "Weighs every discard in points: how fast it makes the hand, counting the tiles it can claim from other players’ discards, against the chance of dealing into a player who looks ready. It never breaks up its hand to fold; two or more tiles from ready, it dealt in on 1.5% of hands against Club’s 2.7% (8,000 paired hands). Over six test runs of 8,000 paired hands each, 48,000 in all, it scored 6.7 points a hand more than Club (95% interval 4.9 to 8.5). It plays by the policy the coach’s advice comes from."
   },
   "houseRules": "House rules (台灣麻將)",
   "presets": {

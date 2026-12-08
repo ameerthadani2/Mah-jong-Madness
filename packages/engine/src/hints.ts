@@ -8,12 +8,12 @@
  * it, so the app can show the advice in the player's language. Each English
  * text field is exactly the English template filled with those params.
  */
-import { coachAction, COACH_SKILL, currentShanten, followsLigu, honourTai, rankDiscards, shantenAfterClaim, unseenCounts, valueKinds, type DiscardAdvice } from './bot';
+import { coachAction, COACH_SKILL, currentShanten, followsLigu, rankDiscards, readTableForPro, shantenAfterClaim, unseenCounts, valueKinds, type DiscardAdvice } from './bot';
 import { countsFromKinds, TOTAL_SETS, waits } from './hand';
-import { type Action, type GameState, legalActions, buildWinContext, sameAction, waitsFor } from './game';
+import { type Action, type GameState, drawsLeft, legalActions, buildWinContext, sameAction, waitsFor } from './game';
 import { playsLigu } from './rules';
 import { scoreWin, type ScoreResult } from './scoring';
-import { kindInfo, kindOf, SUIT_EN, SUIT_ZH, type Kind, type Suit, type TileId } from './tiles';
+import { kindInfo, kindOf, type Kind, type TileId } from './tiles';
 
 /** Values for a reason template's %{name} placeholders: tile codes, tile names and numbers. */
 export type ReasonParams = Record<string, string | number>;
@@ -89,10 +89,6 @@ export const HINT_REASON_KEYS = {
   'hint.status.readyCount': { en: 'Ready — waiting on %{kinds} kind(s).', 'zh-TW': '聽牌：聽 %{kinds} 種牌。' },
   'hint.status.readyWaits': { en: 'Ready (聽牌) — waiting on %{waits}', 'zh-TW': '聽牌：聽 %{waitsZh}' },
 
-  'hint.discard.fold': {
-    en: 'An opponent looks ready. Discard %{tileName}, a safer tile, rather than pushing a dangerous one: losing this hand costs less than paying for theirs.',
-    'zh-TW': '有對手看起來已經聽牌。打 %{tileZh} 這張較安全的牌，不要硬打危險牌：放棄這手牌，比付對方的台便宜。',
-  },
   'hint.discard.ready': { en: 'Discard %{tileName} to be ready, waiting on %{waits}.', 'zh-TW': '打 %{tileZh} 就聽牌，聽 %{waitsZh}。' },
   'hint.discard.readyNoWaits': { en: 'Discard %{tileName} to be ready, waiting on nothing visible.', 'zh-TW': '打 %{tileZh} 就聽牌，但看不到還能聽的牌。' },
   'hint.discard.isolated': { en: 'Discard %{tileName}; it does not fit any set you are building.', 'zh-TW': '打 %{tileZh}：它跟你正在湊的牌都搭不上。' },
@@ -102,22 +98,51 @@ export const HINT_REASON_KEYS = {
   },
 
   // The coach's tile keeps fewer improving tiles than the most efficient one, `otherName`, which keeps `more` more:
-  // it says what it traded them for (`tradeReason`). The Ready forms count winning tiles, for a discard that leaves the hand ready.
-  ...withReadyVariant(
-    'hint.discard.flush',
-    'Discard %{tileName}: you are going for a flush in %{suit}.',
-    '打 %{tileZh}：你在做%{suitZh}的清一色或混一色。',
-  ),
-  ...withReadyVariant(
-    'hint.discard.keepValue',
-    'Discard %{tileName} and keep your pair of %{otherName}: a pong of it is worth %{tai} 台.',
-    '打 %{tileZh}，留著 %{otherZh} 這一對：碰成刻子有 %{tai} 台。',
-  ),
+  // it says what it traded them for (`tradeReason`), the largest part of Pro's expected points in its favour
+  // (`tradeParts`). The Ready forms count winning tiles, for a discard that leaves the hand ready.
+  // Named only when the coach's tile is at least REVIEW_DANGER_GAP less likely to deal in, as the review's 'less
+  // safe'. The first form when some opponent's ready read reaches LOOKS_READY, the Quiet form otherwise.
   ...withReadyVariant(
     'hint.discard.safer',
     'Discard %{tileName}: an opponent may be close to ready, and it is the safer tile.',
     '打 %{tileZh}：有對手可能快聽牌了，這張比較安全。',
   ),
+  ...withReadyVariant('hint.discard.saferQuiet', 'Discard %{tileName}: it is less likely to give another player a win.', '打 %{tileZh}：這張比較不會讓別人胡。'),
+  // The coach counts each tile it keeps by how often other players' discards bring it: a pair can be ponged
+  // from anyone, a chow shape chowed from the left, and honours and terminals are thrown most.
+  ...withReadyVariant(
+    'hint.discard.claimable',
+    'Discard %{tileName}: the tiles you then need are easier to get from other players’ discards.',
+    '打 %{tileZh}：之後要的牌比較容易從別人打出的牌拿到。',
+  ),
+  // Claim-aware speed comes out about even, and no safety edge reaches REVIEW_DANGER_GAP: the tie-breaks
+  // (Club's: isolated honours and terminals first, honours that score kept, tiles with fewer copies left first;
+  // then the lower kind) or a safety edge too small to name decide. The Safer forms are for the second case,
+  // when safety is the largest part in the coach's favour (`closeCallSafer`).
+  // Not withReadyVariant: a ready hand wins on a discard rather than claiming it, so the Ready form says so in Chinese.
+  'hint.discard.closeCall': {
+    en: 'Discard %{tileName}: counting the tiles other players’ discards can bring, your chances are about the same either way, and between two tiles this close the coach lets this one go first.' + MORE_TILES_EN,
+    'zh-TW': '打 %{tileZh}：把別人打出、可以吃碰的牌也算進去，兩種打法的機會差不多；兩張牌這麼接近時，教練先打這張。' + MORE_TILES_ZH,
+  },
+  'hint.discard.closeCallReady': {
+    en: 'Discard %{tileName}: counting the tiles other players’ discards can bring, your chances are about the same either way, and between two tiles this close the coach lets this one go first.' + MORE_WAITS_EN,
+    'zh-TW': '打 %{tileZh}：把別人打出、可以讓你胡的牌也算進去，兩種聽法的機會差不多；兩張牌這麼接近時，教練先打這張。' + MORE_WAITS_ZH,
+  },
+
+  'hint.discard.closeCallSafer': {
+    en: 'Discard %{tileName}: counting the tiles other players’ discards can bring, your chances are about the same either way, and this one is slightly less likely to give another player a win.' + MORE_TILES_EN,
+    'zh-TW': '打 %{tileZh}：把別人打出、可以吃碰的牌也算進去，兩種打法的機會差不多，而這張稍微比較不會讓別人胡。' + MORE_TILES_ZH,
+  },
+  'hint.discard.closeCallSaferReady': {
+    en: 'Discard %{tileName}: counting the tiles other players’ discards can bring, your chances are about the same either way, and this one is slightly less likely to give another player a win.' + MORE_WAITS_EN,
+    'zh-TW': '打 %{tileZh}：把別人打出、可以讓你胡的牌也算進去，兩種聽法的機會差不多，而這張稍微比較不會讓別人胡。' + MORE_WAITS_ZH,
+  },
+  // The last discard of the hand (no drawable tile left): nothing can win for this seat any more, so the coach
+  // names the tile least likely to deal in, whatever it does to the hand (`lastDiscardPick`).
+  'hint.discard.lastDiscard': {
+    en: 'Discard %{tileName}: this is the last discard of the hand, so nothing can win for you now and being ready is worth nothing. It is the tile least likely to give another player a win (%{risk}% by the coach’s read).',
+    'zh-TW': '打 %{tileZh}：這是這局最後一張打出的牌，你已經不可能胡，聽牌也沒有用了。這張最不會讓別人胡（照教練的估計是 %{risk}%）。',
+  },
 
   'hint.discard.efficiencyLigu': {
     en: 'Discard %{tileName}: 嚦咕嚦咕 (seven pairs and a triplet) is your nearest hand. %{kinds} kinds (%{accepts}) then bring it closer — %{copies} copies still unseen.',
@@ -272,7 +297,8 @@ export function hintFor(s: GameState, seat: number): Hint {
     base.shanten = sh;
     base.discards = rankDiscards(s, seat, COACH_SKILL);
     const ligu = playsLigu(s.rules);
-    base.bestDiscard = base.discards[0];
+    const last = canHu ? null : lastDiscardPick(s, base.discards);
+    base.bestDiscard = last ?? base.discards[0];
     if (canHu) {
       setStatus(base, reason('hint.status.canWinSelfDraw', { how: selfDrawLabel(s), tai: base.winPreview!.tai }));
     } else if (base.bestDiscard) {
@@ -280,7 +306,7 @@ export function hintFor(s: GameState, seat: number): Hint {
       // At a 嚦咕嚦咕 table the discard can leave the hand ready for seven pairs and a triplet too.
       const afterWaits = d.shanten === 0 || ligu ? waitsAfterDiscard(s, seat, d.tile, unseen) : [];
       base.waits = afterWaits;
-      const why = explainDiscard(d, afterWaits, base.discards, s, seat);
+      const why = last ? reason('hint.discard.lastDiscard', { ...tileParams(d.kind), risk: percent(d.danger) }) : explainDiscard(s, seat, d, afterWaits, base.discards);
       base.discardReason = englishOf(why);
       base.discardReasonKey = why.key;
       base.discardReasonParams = why.params;
@@ -364,41 +390,126 @@ const distance = (o: DiscardAdvice): number => o.rank ?? o.shanten;
  * The discard puzzles' judge (`analysedPuzzle` in puzzlediscard.ts) on the coach's own counts: the fewest steps
  * from ready, and within 10 percent of the most improving tiles at that distance.
  */
-function efficientDiscard(d: DiscardAdvice, all: readonly DiscardAdvice[]): boolean {
+export function efficientDiscard(d: DiscardAdvice, all: readonly DiscardAdvice[]): boolean {
   const best = Math.min(...all.map(distance));
   if (distance(d) !== best) return false;
   const top = Math.max(...all.filter((o) => distance(o) === best).map((o) => o.acceptance));
   return d.acceptance >= top * 0.9;
 }
 
-/** Why the coach threw `d` rather than `e`, the most efficient tile: the part of the score that outweighs the improving tiles given up. */
-function tradeReason(d: DiscardAdvice, e: DiscardAdvice, s: GameState, seat: number): Reason {
-  const params: ReasonParams = { ...tileParams(d.kind), otherName: describeKind(e.kind), otherZh: kindInfo(e.kind).nameZh, other: kindInfo(e.kind).code, more: e.acceptance - d.acceptance };
-  const edges: Array<[HintReasonKey, number]> = [
-    ['hint.discard.flush', d.flush - e.flush],
-    ['hint.discard.keepValue', d.valuePairs - e.valuePairs],
-    ['hint.discard.safer', e.safety - d.safety],
-  ];
-  const [key] = edges.reduce((a, b) => (b[1] > a[1] ? b : a));
-  // Both discards leave the hand ready (the fewest steps is 0): the tiles given up are winning tiles.
-  const form = (k: HintReasonKey): HintReasonKey => (d.shanten === 0 ? (`${k}Ready` as HintReasonKey) : k);
-  if (key === 'hint.discard.flush') {
-    const suit = (['m', 'p', 's'] as Suit[])[d.flushSuit ?? 0];
-    return reason(form(key), { ...params, suit: SUIT_EN[suit], suitZh: `${SUIT_ZH[suit]}子` });
-  }
-  if (key === 'hint.discard.keepValue') return reason(form(key), { ...params, tai: honourTai(s, seat, e.kind) });
-  return reason(form(key), params);
+/**
+ * Pro's expected points for discard `d` less those for `e` (both at the same distance), in three parts that
+ * add up to the gap: `speed`, its claim-aware win chance (the tiles kept, counted by how often other players'
+ * discards bring them) at `e`'s safety; `safety`, its chance of dealing in and what that would cost; and
+ * `tieBreak`, Club's tie-breaks (isolated honours and terminals first, honours that score kept, tiles with
+ * fewer copies left first), all in points.
+ */
+export function tradeParts(d: DiscardAdvice, e: DiscardAdvice): { speed: number; safety: number; tieBreak: number } {
+  const win = (o: DiscardAdvice): number => o.winPoints ?? 0;
+  const speed = (win(d) - win(e)) * (1 - e.danger);
+  const safety = (e.danger - d.danger) * win(d) + (e.safety - d.safety);
+  return { speed, safety, tieBreak: d.score - e.score - speed - safety };
 }
 
-function explainDiscard(d: DiscardAdvice, afterWaits: WaitInfo[], all: readonly DiscardAdvice[], s: GameState, seat: number): Reason {
-  const tile = tileParams(d.kind);
+/**
+ * The coach calls one tile safer than another, and the review calls one less safe, only when the chance of
+ * dealing in differs by at least this much: one percentage point. Pro's deal-in read gives almost every tile
+ * some chance, so two tiles nearly always differ a little; a gap of one point, on a deal-in that costs about
+ * 150 points at the default rules, is about 1.5 points a discard, which matters next to Pro's measured lead of
+ * several points a whole hand. Without the floor, a one-off run in December 2026 called a third of the discards
+ * of Club bots less safe, over a median gap of 0.3 percentage points; with it, `npm run sim -- --review 200` gives
+ * 731 "less safe" lines in 7,864 discards, over a median gap of 2.3 (docs/ARCHITECTURE.md).
+ */
+export const REVIEW_DANGER_GAP = 0.01;
+
+/**
+ * An opponent "may be close to ready" (the coach) or "looked ready" (the review) only when the coach's read puts
+ * its chance of being ready at this level or more: one in four. Below it, the lines say what the tile does
+ * without naming a threat.
+ */
+export const LOOKS_READY = 0.25;
+
+/** A chance as a percentage with one decimal, for a coach or review line ("0.4", "12.0"). */
+export function percent(x: number): string {
+  const tenths = Math.round(x * 1000);
+  return `${Math.floor(tenths / 10)}.${tenths % 10}`;
+}
+
+/**
+ * On the last discard of the hand (no drawable tile left, `drawsLeft` 0), the tile least likely to deal in, the
+ * first in the coach's order on a tie; null on any other discard. That discard cannot help its thrower any more,
+ * since nobody may call it and nobody draws after it, so the coach and the review judge it on safety alone, as
+ * the end-of-wall lesson teaches ("The last discard"). Pro's own ranking still keeps the nearest distance there;
+ * the coach departs from it on this one discard only. A table built without a wall (a puzzle's) has no
+ * `drawsLeft` (NaN), so this never applies to it.
+ */
+export function lastDiscardPick(s: GameState, all: readonly DiscardAdvice[]): DiscardAdvice | null {
+  if (drawsLeft(s) !== 0 || all.length === 0) return null;
+  return all.reduce((a, b) => (b.danger < a.danger ? b : a));
+}
+
+/** The coach's read of the likeliest opponent to be ready, from what `seat` sees (Pro's `tenpaiChance`). */
+export function likeliestReady(s: GameState, seat: number): number {
+  return Math.max(0, ...readTableForPro(s, seat).opponents.map((o) => o.tenpai));
+}
+
+/** What the coach traded improving tiles for, as `tradeReason` names it. */
+export type TradeKind = 'claimable' | 'safer' | 'closeCall';
+
+/**
+ * What the coach traded for when it threw `d` rather than `e`, the most efficient tile: the largest part of
+ * `tradeParts` in its favour, where safety counts only when `d` is at least REVIEW_DANGER_GAP less likely to
+ * deal in. When none is (an exact tie the lower kind broke, or a safety edge too small to name), the
+ * tie-breaks' line, whose "about the same" then holds.
+ */
+export function tradeKind(d: DiscardAdvice, e: DiscardAdvice): TradeKind {
+  const parts = tradeParts(d, e);
+  const named: Array<[TradeKind, number]> = [['claimable', parts.speed]];
+  if (e.danger - d.danger >= REVIEW_DANGER_GAP) named.push(['safer', parts.safety]);
+  named.push(['closeCall', parts.tieBreak]);
+  const [largest, value] = named.reduce((a, b) => (b[1] > a[1] ? b : a));
+  return value > 0 ? largest : 'closeCall';
+}
+
+/**
+ * A close call (`tradeKind` 'closeCall') that a safety edge too small to name decided: `d` is less likely to deal
+ * in than `e`, and safety is the largest part of `tradeParts` in its favour. The coach then adds that its tile is
+ * "slightly less likely" to deal in, rather than leaving the tie-breaks to take the credit.
+ */
+export function closeCallSafer(d: DiscardAdvice, e: DiscardAdvice): boolean {
+  if (tradeKind(d, e) !== 'closeCall' || !(d.danger < e.danger)) return false;
+  const parts = tradeParts(d, e);
+  return parts.safety > 0 && parts.safety >= parts.speed && parts.safety >= parts.tieBreak;
+}
+
+/** Why the coach threw `d` rather than `e` (`tradeKind`); `threat` is `likeliestReady` at the decision. */
+function tradeReason(d: DiscardAdvice, e: DiscardAdvice, threat: number): Reason {
+  const params: ReasonParams = { ...tileParams(d.kind), otherName: describeKind(e.kind), otherZh: kindInfo(e.kind).nameZh, other: kindInfo(e.kind).code, more: e.acceptance - d.acceptance };
+  const kind = tradeKind(d, e);
+  const key: HintReasonKey =
+    kind === 'safer'
+      ? threat >= LOOKS_READY
+        ? 'hint.discard.safer'
+        : 'hint.discard.saferQuiet'
+      : kind === 'claimable'
+        ? 'hint.discard.claimable'
+        : closeCallSafer(d, e)
+          ? 'hint.discard.closeCallSafer'
+          : 'hint.discard.closeCall';
+  // Both discards leave the hand ready (the fewest steps is 0): the tiles given up are winning tiles.
+  return reason(d.shanten === 0 ? (`${key}Ready` as HintReasonKey) : key, params);
+}
+
+/** The most efficient discard at the nearest distance: the most improving tiles, the first on a tie. */
+export function mostEfficient(all: readonly DiscardAdvice[]): DiscardAdvice {
   const best = Math.min(...all.map(distance));
-  // The coach gave up a step for safety (only the fold weighs more than a step): say so rather than calling the tile efficient.
-  if (distance(d) > best) return reason('hint.discard.fold', tile);
-  if (!efficientDiscard(d, all)) {
-    const e = all.filter((o) => distance(o) === best).reduce((a, b) => (b.acceptance > a.acceptance ? b : a));
-    return tradeReason(d, e, s, seat);
-  }
+  return all.filter((o) => distance(o) === best).reduce((a, b) => (b.acceptance > a.acceptance ? b : a));
+}
+
+function explainDiscard(s: GameState, seat: number, d: DiscardAdvice, afterWaits: WaitInfo[], all: readonly DiscardAdvice[]): Reason {
+  const tile = tileParams(d.kind);
+  // Pro never steps back from the nearest distance, so the coach's tile is always at it.
+  if (!efficientDiscard(d, all)) return tradeReason(d, mostEfficient(all), likeliestReady(s, seat));
   if (d.shanten === 0) {
     if (afterWaits.length === 0) return reason('hint.discard.readyNoWaits', tile);
     // Each winning tile with its live count; Chinese lists them with 、, English with commas.

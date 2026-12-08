@@ -5,6 +5,7 @@
   "grade": {
     "best": "Best",
     "good": "Good",
+    "choice": "Your call",
     "inaccuracy": "Inaccuracy ?!",
     "mistake": "Mistake ?",
     "blunder": "Blunder ??"
@@ -21,7 +22,7 @@
     "other": "Your average over the last %{count} reviewed hands: %{pct}%"
   },
   "keyMoments": "Key moments",
-  "clean": "Clean hand — every decision matched the coach",
+  "clean": "Clean hand: no inaccuracies, mistakes or blunders",
   "allDecisions": "All decisions",
   "moveMeta": "move %{n} · %{phase}",
   "onDiscard": "on a discard",

@@ -219,3 +219,24 @@ describe('claim and defence explanations say only what is true of the hand', () 
     expect(ties).toBeGreaterThan(10);
   });
 });
+
+describe('the value-pong reason of a claim puzzle', () => {
+  // The coach never pongs a tile that brings the hand no closer, so 'puzzle.claim.value' is never a claim puzzle's
+  // own reason any more (the previous coach's value pong gave it 5 times in 1,200 puzzles). It still explains an
+  // accepted alternative: a 碰 of a value honour that leaves the hand as close to ready as passing, beside the coach's
+  // answer (here a 槓, which it takes for the replacement draw when the hand stays as close).
+  it('explains an accepted 碰 of a value honour that keeps the hand as close as passing, and says only what is true', () => {
+    const p = claimPuzzle('ck-317', 2);
+    expect(p.answer.type).toBe('kong');
+    const pong = p.options.find((o) => o.type === 'pong')!;
+    expect(p.answers).toContain('pong');
+    expect(pong.shantenAfter).toBe(p.shantenBefore);
+    const x = answerExplanation(p, 'pong')!;
+    expect(x.reasonKey).toBe('puzzle.claim.value');
+    expect(x.explanation).toBe(
+      '碰 Green Dragon leaves you 3 tiles from ready, as passing does. The pong of Green Dragon is worth 1 台. 槓 Green Dragon is about as good. The other choices are as close to ready but leave fewer or cheaper winning tiles.',
+    );
+    // 發 scores for everyone: a dragon pong is 1 台 whatever the seat.
+    expect(kindInfo(p.discard).code).toBe('F');
+  });
+});

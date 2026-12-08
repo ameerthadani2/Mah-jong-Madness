@@ -42,6 +42,24 @@ describe('hand review text', () => {
     expect(reviewReasonParams('review.turn.kongNotBest', { best: '5m' }, 'zh-TW', zh).best).toContain('五萬');
   });
 
+  it('names the efficient tile beside the coach\'s own, and the honour of a value pong, in English', () => {
+    const t = appT('en');
+    const trade = { actual: '1p', best: '1p', eff: '5s', actualName: '一筒', bestName: '一筒', effName: '五條' };
+    const text = t('engine.review.discard.coachSafer', reviewReasonParams('review.discard.coachSafer', trade, 'en', t));
+    expect(text).toBe('Discarding 1 Dot was the coach’s choice: 5 Bamboo keeps more tiles that improve your hand, but 1 Dot is less likely to give another player a win.');
+    const pong = { tile: 'C', honour: '中', tai: 1, claimName: 'pong', claimZh: '碰', shantenBefore: 2, shantenAfter: 2 };
+    const line = t('engine.review.call.valuePong', reviewReasonParams('review.call.valuePong', pong, 'en', t));
+    expect(line).toContain('A pong of Red Dragon that leaves you as close to ready, for its 1 台');
+    expect(line.replaceAll('台', '')).not.toMatch(HAN);
+    const zh = appT('zh-TW');
+    expect(zh('engine.review.call.valuePong', reviewReasonParams('review.call.valuePong', pong, 'zh-TW', zh))).toContain('碰中');
+  });
+
+  it('labels the neutral verdict in both languages', () => {
+    expect(appT('en')('review.grade.choice')).toBe('Your call');
+    expect(appT('zh-TW')('review.grade.choice')).toBe('由你判斷');
+  });
+
   it('leaves params without tiles alone', () => {
     const t = appT('en');
     expect(reviewReasonParams('review.call.worseShanten', { shantenBest: 1, shantenActual: 2 }, 'en', t)).toEqual({ shantenBest: 1, shantenActual: 2 });

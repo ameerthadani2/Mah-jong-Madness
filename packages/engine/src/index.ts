@@ -7,6 +7,7 @@ export * from './scoring';
 export * from './game';
 export * from './view';
 export * from './bot';
+export * from './botEv';
 export * from './hints';
 export * from './lessons';
 export * from './review';

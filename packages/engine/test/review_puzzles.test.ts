@@ -194,7 +194,12 @@ function tableFromView(p: DefencePuzzle): GameState {
   return { players, rules: DEFAULT_RULES, dealerSeat: 0, dealerStreak: 0, prevailingWind: 0 } as unknown as GameState;
 }
 
-/** A claim window rebuilt from the puzzle alone (seat 0's hand and sets, the discard, the shown options). */
+/**
+ * A claim window rebuilt from what the puzzle shows and nothing else: seat 0's hand, sets and discards, the
+ * other seats' sets and discards (the discarder's row ends with the tile on offer), the dealer and the round
+ * wind. The other seats' hands are left empty and there is no wall: the bots count the tiles still to draw
+ * from what the seat sees (`drawsFromSight`), as a player at the table would.
+ */
 function claimTable(p: ClaimPuzzle): GameState {
   const next = new Map<Kind, number>();
   const id = (k: Kind) => {
@@ -202,9 +207,13 @@ function claimTable(p: ClaimPuzzle): GameState {
     next.set(k, c + 1);
     return k * 4 + c;
   };
+  const meldsOf = (ms: readonly PuzzleMeld[]): Meld[] => ms.map((m) => ({ type: m.type, tiles: m.kinds.map(id), concealed: m.concealed, from: m.from }));
   const hand = p.hand.map(id);
-  const melds: Meld[] = p.melds.map((m) => ({ type: m.type, tiles: m.kinds.map(id), concealed: m.concealed, from: m.from }));
-  const tile = id(p.discard);
+  const seat = (melds: Meld[], discards: number[], own: number[] = []) => ({ hand: own, melds, flowers: [], discards, passedWin: false, draws: discards.length });
+  const players = [seat(meldsOf(p.melds), p.ownDiscards.map(id), hand)];
+  for (const o of [...p.opponents].sort((a, b) => a.seat - b.seat)) players[o.seat] = seat(meldsOf(o.melds), o.discards.map(id));
+  const row = players[p.from].discards;
+  const tile = row[row.length - 1];
   const byKind = (k: Kind) => hand.find((t) => Math.floor(t / 4) === k)!;
   const offer = {
     seat: 0,
@@ -213,14 +222,16 @@ function claimTable(p: ClaimPuzzle): GameState {
     kong: p.options.some((o) => o.type === 'kong'),
     chi: p.options.filter((o) => o.type === 'chi').map((o) => [byKind(o.kinds![0]), byKind(o.kinds![1])] as [number, number]),
   };
-  const empty = { hand: [], melds: [], flowers: [], discards: [], passedWin: false, draws: 1 };
   return {
     rules: DEFAULT_RULES,
     phase: 'claim',
     handNumber: 0,
     turnCounter: 0,
     turn: p.from,
-    players: [{ hand, melds, flowers: [], discards: [], passedWin: false, draws: 1 }, empty, empty, empty],
+    dealerSeat: p.dealerSeat,
+    dealerStreak: 0,
+    prevailingWind: p.prevailingWind,
+    players,
     pending: { tile, from: p.from, kind: 'discard', offers: [offer], responses: {} },
   } as unknown as GameState;
 }
@@ -339,9 +350,9 @@ describe('defence puzzles', () => {
         // The count leaves these kinds out by assumption, so the text quotes the coach's estimate instead.
         expect(a.exact).toBe(0);
         expect(a.danger).toBeGreaterThan(0);
-        expect(p.explanation).toMatch(/the coach puts the chance .* at (about \d+\.\d%|under 0\.1%)/);
+        expect(p.explanation).toMatch(/the read the Club bots use puts the chance .* at (about \d+\.\d%|under 0\.1%)/);
         expect(p.explanation).not.toMatch(/of the hands they could hold/);
-        expect(p.explanationZh).toMatch(/教練估計.*放槍的機率(大約\d+\.\d%|不到0\.1%)/);
+        expect(p.explanationZh).toMatch(/照牌友電腦的估計，.*放槍的機率(大約\d+\.\d%|不到0\.1%)/);
       } else if (p.reason !== 'deadHonour' && a.exact > 0) {
         expect(p.explanation).toMatch(/wins for them in (about \d+\.\d%|under 0\.1%) of the hands they could hold/);
       }
@@ -392,9 +403,11 @@ describe('claim puzzles', () => {
       if (p.from !== 3) expect(p.options.some((o) => o.type === 'chi')).toBe(false);
       expect(p.options[0].type).toBe('pass');
       expect(new Set(p.options.map((o) => o.id)).size).toBe(p.options.length);
-      // The coach, re-run on a table rebuilt from the puzzle alone, picks an accepted answer.
+      // The coach, re-run on a table rebuilt from what the puzzle shows, picks an accepted answer: the very
+      // answer it gave at the full table the puzzle was dealt from, wall and hidden hands included.
       const coach = coachAction(claimTable(p), 0) as Action;
-      expect(checkClaimAnswer(p, coach)).toBe(true);
+      expect(checkClaimAnswer(p, coach), p.seed).toBe(true);
+      expect(checkClaimAnswer({ ...p, answers: [p.answer.id] }, coach), p.seed).toBe(true);
       expect(p.answers).toContain(p.answer.id);
       for (const o of p.options) expect(checkClaimAnswer(p, o)).toBe(p.answers.includes(o.id));
       expect(p.answers.length).toBeLessThan(p.options.length);
