@@ -55,6 +55,30 @@ describe('hand review text', () => {
     expect(zh('engine.review.call.valuePong', reviewReasonParams('review.call.valuePong', pong, 'zh-TW', zh))).toContain('碰中');
   });
 
+  it('names the safest tile of a fold that was not to it in English', () => {
+    // The params of review.discard.foldNotSafest as the engine sends them: codes, and Chinese names.
+    const fold = { actual: '8s', best: '3m', safest: '9s', actualName: '八條', bestName: '三萬', safestName: '九條', safestRisk: '0.0', actualRisk: '1.4', shantenActual: 3, shantenBest: 2 };
+    const t = appT('en');
+    const text = t('engine.review.discard.foldNotSafest', reviewReasonParams('review.discard.foldNotSafest', fold, 'en', t));
+    expect(text).toBe(
+      '8 Bamboo gives up a step towards ready to play safe, but 9 Bamboo was safer still (0.0% against 1.4% by the coach’s read): a fold works down from the safest tile. 8 Bamboo leaves you 3 from ready; 3 Character would leave you 2.',
+    );
+    expect(text).not.toMatch(HAN);
+    const zh = appT('zh-TW');
+    expect(zh('engine.review.discard.foldNotSafest', reviewReasonParams('review.discard.foldNotSafest', fold, 'zh-TW', zh))).toContain('但 九條 更安全');
+  });
+
+  it('names both tiles of a wider ready wait as good as the coach’s in English', () => {
+    // The params of review.discard.asGoodWider as the engine sends them (step 19 of v5k-172, seat 2).
+    const wider = { actual: 'B', best: '7m', actualName: '白', bestName: '七萬' };
+    const t = appT('en');
+    const text = t('engine.review.discard.asGoodWider', reviewReasonParams('review.discard.asGoodWider', wider, 'en', t));
+    expect(text).toBe(
+      'Discarding White Dragon was as good as the coach’s 7 Character: your hand stays ready with more winning tiles, and White Dragon is about as safe. The coach puts its own tile first, but by its count the difference is small.',
+    );
+    expect(text).not.toMatch(HAN);
+  });
+
   it('labels the neutral verdict in both languages', () => {
     expect(appT('en')('review.grade.choice')).toBe('Your call');
     expect(appT('zh-TW')('review.grade.choice')).toBe('由你判斷');

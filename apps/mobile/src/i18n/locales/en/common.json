@@ -25,7 +25,7 @@
   "bots": {
     "beginner": "Makes efficiency mistakes and never folds. Good for learning the flow.",
     "club": "Solid tile efficiency, claims when it helps, and leans away from a player who looks ready.",
-    "pro": "Weighs every discard in points: how fast it makes the hand, counting the tiles it can claim from other players’ discards, against the chance of dealing into a player who looks ready. It never breaks up its hand to fold; two or more tiles from ready, it dealt in on 1.5% of hands against Club’s 2.7% (8,000 paired hands). Over six test runs of 8,000 paired hands each, 48,000 in all, it scored 6.7 points a hand more than Club (95% interval 4.9 to 8.5). It plays by the policy the coach’s advice comes from."
+    "pro": "Weighs every discard in points: how fast it makes the hand, counting the tiles it can claim from other players’ discards, against the chance of dealing into a player who looks ready. Once a discard leaves it ready, it also weighs what a win on each wait would pay, not only how many tiles are left. It never breaks up its hand to fold; two or more tiles from ready, it dealt in on 1.5% of hands against Club’s 2.7% (8,000 paired hands). Over six test runs of 8,000 paired hands each, 48,000 in all, it scored 6.7 points a hand more than Club (95% interval 4.9 to 8.5). Those figures were measured before it compared waits, a change that played level with the version measured. It plays by the policy the coach’s advice comes from."
   },
   "boot": {
     "title": "This device cannot run fair games",

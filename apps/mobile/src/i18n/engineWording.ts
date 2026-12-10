@@ -11,7 +11,7 @@ import type { Locale } from './resolve';
  * one button.
  */
 export const ENGINE_WORDING: Record<Locale, Record<string, string>> = {
-  en: { 'hint.label.chi': 'Chow (吃) %{handTiles} + %{tileName}' },
+  en: { 'hint.label.chi': 'Chow (吃) %{handTilesEn} + %{tileName}' },
   'zh-TW': {},
 };
 

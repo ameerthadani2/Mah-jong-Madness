@@ -9,6 +9,7 @@ import { createRng, shuffle, type Rng } from './rng';
 import { DEFAULT_RULES } from './rules';
 import { prevailingWindKind, scoreWin, seatWindKind, type TaiItem } from './scoring';
 import { isHonorKind, KIND_DRAGON, KIND_WIND, NUM_PLAY_KINDS, type Kind } from './tiles';
+import { VALUE_SELF_DRAW_SHARE, VALUE_TOLERANCE, valueTileScore } from './valuecount';
 import { TilePool, randomSet, randomHonourPong, shapeWaits, tileEn, tileZh, type PuzzleDifficulty, type PuzzleMeld, type PuzzleExplanation } from './puzzletable';
 
 /** The patterns a value puzzle is about: flushes, all pongs and value-honour pongs (and their bigger cousins). */
@@ -31,13 +32,8 @@ const HEADLINE_KEYS: ReadonlySet<string> = new Set([
 /** Hard puzzles also name the concealed-pong patterns, which a hand of pongs can be worth keeping for. */
 const HARD_HEADLINE_KEYS: ReadonlySet<string> = new Set([...HEADLINE_KEYS, 'three_concealed', 'four_concealed', 'five_concealed']);
 
-/**
- * Share of wins that are self-drawn when judging a wait: measured at 24% on Club-bot tables
- * (`npm run sim`), rounded to a quarter. A self-drawn win is paid by all three other seats.
- */
-export const VALUE_SELF_DRAW_SHARE = 0.25;
-/** Discards whose expected score is at least this share of the best one's all count as right. */
-export const VALUE_TOLERANCE = 0.9;
+// The self-draw share, the tolerance and the count of one live tile live in valuecount.ts, which the review shares.
+export { VALUE_SELF_DRAW_SHARE, VALUE_TOLERANCE } from './valuecount';
 /** Share of hard value puzzles where the bigger hand wins, so keeping the most winning tiles is wrong. */
 export const VALUE_HARD_SIZE_SHARE = 0.5;
 /**
@@ -227,9 +223,7 @@ export function scoreWaits(
     const mix = (1 - VALUE_SELF_DRAW_SHARE) * byDiscard.tai + VALUE_SELF_DRAW_SHARE * bySelf.tai;
     tiles += w.live;
     taiSum += w.live * mix;
-    score +=
-      w.live *
-      ((1 - VALUE_SELF_DRAW_SHARE) * (rules.basePoints + rules.taiPoints * byDiscard.tai) + VALUE_SELF_DRAW_SHARE * 3 * (rules.basePoints + rules.taiPoints * bySelf.tai));
+    score += w.live * valueTileScore(rules, byDiscard.tai, bySelf.tai);
     const top = Math.max(byDiscard.tai, bySelf.tai);
     if (top > bestTai) {
       bestTai = top;

@@ -100,7 +100,8 @@ function hashBits(x: number | undefined): string {
 }
 
 /**
- * Every number Pro's ranking produces on 16 fixed hands (its expected points, deal-in chances and speed, bit for bit)
+ * Every number Pro's ranking produces on 16 fixed hands (its expected points, deal-in chances, speed and what a win is
+ * worth, which for a ready discard comes from the scorer, bit for bit)
  * and every choice it makes, one line each, and whether every value was finite.
  */
 export function determinismLines(): { lines: string[]; finite: boolean } {
@@ -115,8 +116,8 @@ export function determinismLines(): { lines: string[]; finite: boolean } {
         lines.push(`${h}.${step}.${seat} ${JSON.stringify(chooseAction(s, seat, { seed: `d${seat}`, skill: 'pro' }))}`);
         if (s.phase === 'discard' && s.turn === seat) {
           for (const r of rankDiscards(s, seat, 'pro')) {
-            lines.push(`${r.kind} ${hashBits(r.score)} ${hashBits(r.danger)} ${hashBits(r.safety)} ${hashBits(r.speed)}`);
-            finite &&= Number.isFinite(r.score) && Number.isFinite(r.danger) && Number.isFinite(r.safety);
+            lines.push(`${r.kind} ${hashBits(r.score)} ${hashBits(r.danger)} ${hashBits(r.safety)} ${hashBits(r.speed)} ${hashBits(r.winValue)}`);
+            finite &&= Number.isFinite(r.score) && Number.isFinite(r.danger) && Number.isFinite(r.safety) && Number.isFinite(r.winValue!);
           }
         }
       }
@@ -134,7 +135,7 @@ export function determinismLines(): { lines: string[]; finite: boolean } {
 }
 
 /** SHA-256 of `determinismLines`, recorded on Node. An intentional change to Pro changes it: record it again then. */
-export const DETERMINISM_HASH = 'bb9737758c467005603b0aedbf4ee0c28492062ae879e1ddbf4350f02d8e28e1';
+export const DETERMINISM_HASH = '6273b13b70cde3954399b88579ab36959831d6e35cb3fc6d87acf1af08d585be';
 
 /** The hash on this engine. */
 export function determinismHash(lines: readonly string[]): string {

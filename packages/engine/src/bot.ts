@@ -16,7 +16,8 @@
  *
  * Pro (`rankDiscardsEv`, `botEv.ts`) ranks its discards by expected points: the chance
  * of winning the hand from the distance and the claim-aware acceptance each discard
- * leaves, times what a win is worth, against each seat's chance of being ready and
+ * leaves, times what a win is worth (for a discard that leaves the hand ready, what
+ * that wait's own winning tiles score), against each seat's chance of being ready and
  * waiting on the tile, times what that win would cost. It claims whenever a claim
  * brings the hand nearer to ready, one from ready included.
  *
@@ -27,7 +28,7 @@
  * ready. Beginner keeps its noise and its habit of grabbing harmless claims.
  */
 import { countsFromKinds, discardOptions, liguPath, shanten, TOTAL_SETS, type Counts } from './hand';
-import { evaluateDiscards, tenpaiChance, waitChanceEv, waitContext, winValue, type EvOpponent, type EvOption } from './botEv';
+import { evaluateDiscards, tenpaiChance, waitChanceEv, waitContext, winValue, type EvOpponent, type EvOption, type ReadySeat } from './botEv';
 import { type Action, type GameState, type PlayerState, drawsLeft, legalActions } from './game';
 import type { Meld } from './meld';
 import { createRng } from './rng';
@@ -107,6 +108,12 @@ export interface DiscardAdvice {
    */
   winPoints?: number;
   speed?: number;
+  /**
+   * Pro: the two factors of `winPoints`: its chance of winning the hand after this discard, and what a win is worth
+   * in points (for a discard that leaves the hand ready, that wait's own value, `readyWinValue`).
+   */
+  winChance?: number;
+  winValue?: number;
 }
 
 /** Honours that score for `seat` this hand: seat wind, prevailing wind and the three dragons. */
@@ -310,6 +317,15 @@ export const BOT_WEIGHTS = {
    * on `u21rep2-ligu` (docs/ARCHITECTURE.md).
    */
   liguMarginBeginner: 3,
+  /**
+   * Pro: 1 values each discard that leaves the hand ready by its own wait (`readyWinValue`: every live winning tile
+   * scored by the table's scorer, won on a discard and self-drawn, weighted by how often it comes); 0 uses one
+   * value for the whole hand (`winValue`), as Pro did before. Research only: 0 is the previous Pro, kept to measure
+   * this part against it (`PRO_READY_OFF` in test/helpers/gate.ts, the `pro-previous` seat of scripts/simulate.ts).
+   * Registered and run on `holdout-r12` (docs/ARCHITECTURE.md): level with the previous Pro, and the coach then
+   * agrees with the value puzzles.
+   */
+  proReadyValue: 1,
 };
 
 /** How many steps nearer 嚦咕嚦咕 must be for `skill` to follow it (Club and Pro, and the coach: `liguMargin`). */
@@ -412,10 +428,17 @@ export function readTableForPro(s: GameState, seat: number): ProTableRead {
   return { unseen, draws, opponents };
 }
 
+/** What Pro reads of `seat` to value a ready hand's waits (`readyWinValue`): the rules, the seats, its sets and flowers. */
+export function readySeat(s: GameState, seat: number): ReadySeat {
+  const p = s.players[seat];
+  return { rules: s.rules, seat, dealerSeat: s.dealerSeat, dealerStreak: s.dealerStreak, prevailingWind: s.prevailingWind, melds: p.melds, flowers: p.flowers.map(kindOf) };
+}
+
 /**
  * Pro's ranking (`botEv.ts`): the nearest distance to ready first (it never steps back from it), then the
  * most expected points, then the lowest kind, so the top pick is deterministic and the coach's discard is
- * the hint's. `score` is −distance × 10,000 plus the expected points; `danger` the chance of dealing in
+ * the hint's. A discard that leaves the hand ready is valued by its own wait (`readyWinValue`), any other by one value
+ * for the hand (`winValue`). `score` is −distance × 10,000 plus the expected points; `danger` the chance of dealing in
  * with the tile; `safety` the points that chance costs; `acceptance` stays the plain count of improving
  * copies, as the coach's texts state it. `table` is what Pro reads of the rest of the table.
  */
@@ -432,6 +455,7 @@ export function rankDiscardsEv(s: GameState, seat: number, table: ProTableRead =
     unseen,
     draws,
     value: winValue(s.rules, dealer),
+    ready: BOT_WEIGHTS.proReadyValue > 0 ? readySeat(s, seat) : undefined,
     opponents,
     tieBreak: (k) => tieBreak(s, seat, k, unseen, 'pro') / 10,
     danger: BOT_WEIGHTS.proDanger,
@@ -451,6 +475,8 @@ export function rankDiscardsEv(s: GameState, seat: number, table: ProTableRead =
       safety: v.dealInPoints,
       winPoints: v.winChance * v.value,
       speed: v.speed,
+      winChance: v.winChance,
+      winValue: v.value,
     };
     if (o.ligu) advice.ligu = true;
     if (o.rank !== undefined) advice.rank = o.rank;
@@ -534,7 +560,7 @@ export const BOT_SKILLS: Record<BotSkill, { label: string; labelZh: string; desc
     label: 'Pro',
     labelZh: '高手',
     description:
-      "Weighs every discard in points: how fast it makes the hand, counting the tiles it can claim from other players’ discards, against the chance of dealing into a player who looks ready. It never breaks up its hand to fold; two or more tiles from ready, it dealt in on 1.5% of hands against Club’s 2.7% (8,000 paired hands). Over six test runs of 8,000 paired hands each, 48,000 in all, it scored 6.7 points a hand more than Club (95% interval 4.9 to 8.5). It plays by the policy the coach’s advice comes from.",
+      "Weighs every discard in points: how fast it makes the hand, counting the tiles it can claim from other players’ discards, against the chance of dealing into a player who looks ready. Once a discard leaves it ready, it also weighs what a win on each wait would pay, not only how many tiles are left. It never breaks up its hand to fold; two or more tiles from ready, it dealt in on 1.5% of hands against Club’s 2.7% (8,000 paired hands). Over six test runs of 8,000 paired hands each, 48,000 in all, it scored 6.7 points a hand more than Club (95% interval 4.9 to 8.5). Those figures were measured before it compared waits, a change that played level with the version measured. It plays by the policy the coach’s advice comes from.",
     rating: 1900,
   },
 };

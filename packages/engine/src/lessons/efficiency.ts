@@ -54,8 +54,8 @@ export const EFFICIENCY_LESSONS: Lesson[] = [
       {
         title: 'Hidden waits',
         titleZh: '藏起來的聽牌',
-        body: 'A lone tile next to your sets can wait on more than one kind, because the sets can be read in more than one way. Do not be surprised if the coach keeps the 9s on this hand while much of the wall is left: a terminal is thrown more often than a middle tile, so it counts each copy of a terminal 單騎 for more (as “When the single wait is right” explains). Late in the hand, with fewer discards to come, it throws the 9s as the answer here does.',
-        bodyZh: '靠在順子或刻子旁邊的單張，可能不只聽一種牌，因為那幾組牌可以有不同的拆法。牌牆還多時，教練在這手牌可能會留 9s，別覺得奇怪：1 和 9 比中間的牌更常被打出來，所以單騎 1 或 9，它每一張都算得比較重（「什麼時候該聽單張」會說明）。到了後段，能等到的打牌變少，它就會跟這題的答案一樣打 9s。',
+        body: 'A lone tile next to your sets can wait on more than one kind, because the sets can be read in more than one way. The coach weighs one more thing here. A 9s 單騎 wins about as often as the five tiles, because a terminal is thrown more often than a middle tile, and it scores a 台 more (獨聽); but a larger share of its wins would come on a discard, which one player pays, while a larger share of the wins on 3m and 6m are self-drawn, which all three players pay. Counting what each win pays, the coach throws the 9s too, as the answer does (“When the single wait is right” explains).',
+        bodyZh: '靠在順子或刻子旁邊的單張，可能不只聽一種牌，因為那幾組牌可以有不同的拆法。教練在這裡還多算一件事。單騎 9s 雖然只有三張，但 1 和 9 比中間的牌更常被打出來，所以來的機會跟那五張差不多，還多獨聽 1 台；可是它胡的多半是別人打的牌，只有一家付；3m 和 6m 自摸的比例比較高，自摸是三家都付。把每次胡牌能拿多少算進去，教練也跟這題的答案一樣打 9s（「什麼時候該聽單張」會說明）。',
         quiz: {
           prompt: 'Which discard leaves the better wait?',
           promptZh: '打哪一張，留下的聽牌比較好？',
@@ -68,8 +68,8 @@ export const EFFICIENCY_LESSONS: Lesson[] = [
       {
         title: 'Reading the coach',
         titleZh: '看懂教練的提示',
-        body: 'The coach’s line “Discard X. N kinds then improve your hand, M copies still unseen” is exactly this count. The coach weighs one thing more: how each tile can reach you. A tile you hold a pair of can be ponged from any player’s discard, and one that finishes a two-tile chow shape can be chowed from the player on your left, so it counts a tile that finishes a chow shape about one and a half to two times, and a tile you hold a pair of about two and a half to four and a half times, as much as a tile only your own draw can bring. Usually it still picks the larger count; when it throws a tile that keeps fewer, its line says so and names what it gained: tiles that come more easily from discards, or a safer tile.',
-        bodyZh: '教練的提示「打 X。之後有 N 種牌能改善手牌，還有 M 張沒出現」，算的就是進張。教練還多看一件事：每張牌怎麼來。手上成對的牌，任何一家打出來都能碰；能補成順子的牌，上家打出來就能吃，所以能補成順子的牌，它算成只能自己摸的牌的一倍半到兩倍左右；成對的牌則算成兩倍半到四倍半左右。它通常還是選進張多的那張；如果它打了進張比較少的牌，提示會直接說出來，並說明換到了什麼：比較容易從別人打的牌拿到，或比較安全。',
+        body: 'The coach’s line “Discard X. N kinds then improve your hand, M copies still unseen” is exactly this count. The coach weighs one thing more: how each tile can reach you. A tile you hold a pair of can be ponged from any player’s discard, and one that finishes a two-tile chow shape can be chowed from the player on your left, so it counts a tile that finishes a chow shape about one and a half to two times, and a tile you hold a pair of about two and a half to four and a half times, as much as a tile only your own draw can bring. Usually it still picks the larger count; when it throws a tile that keeps fewer, its line says so and names what it gained: tiles that come more easily from discards, a safer tile, or, once it is ready, a wait whose wins pay more.',
+        bodyZh: '教練的提示「打 X。之後有 N 種牌能改善手牌，還有 M 張沒出現」，算的就是進張。教練還多看一件事：每張牌怎麼來。手上成對的牌，任何一家打出來都能碰；能補成順子的牌，上家打出來就能吃，所以能補成順子的牌，它算成只能自己摸的牌的一倍半到兩倍左右；成對的牌則算成兩倍半到四倍半左右。它通常還是選進張多的那張；如果它打了進張比較少的牌，提示會直接說出來，並說明換到了什麼：比較容易從別人打的牌拿到、比較安全，或是在聽牌時，聽的牌胡了比較大。',
       },
     ],
   },
@@ -152,8 +152,8 @@ export const EFFICIENCY_LESSONS: Lesson[] = [
       {
         title: 'Too many pairs',
         titleZh: '對子太多',
-        body: 'With three pairs, at least one has to become a set or be broken. If one of them is a value honour (中, 發, 白, your seat wind or the round wind), keeping that one gives you 1 台 for its pong, even when exposed: a good choice when it costs no speed. The coach never weighs 台 against speed, so it may break that pair when another choice is faster; keeping it is your call.',
-        bodyZh: '有三對時，至少有一對要變成刻子，不然就得拆掉。其中如果有一對是有台的字牌（中、發、白、自己的門風或圈風），留那一對，碰出來也有 1 台：不影響速度時，這是好選擇。教練從不拿台數跟速度比，所以別的打法比較快時，它可能拆掉這一對；要不要留由你決定。',
+        body: 'With three pairs, at least one has to become a set or be broken. If one of them is a value honour (中, 發, 白, your seat wind or the round wind), keeping that one gives you 1 台 for its pong, even when exposed: a good choice when it costs no speed. Before its hand is ready the coach does not weigh 台 against speed, so it may break that pair when another choice is faster; keeping it is your call, and the review marks it so as long as no discard would leave you ready.',
+        bodyZh: '有三對時，至少有一對要變成刻子，不然就得拆掉。其中如果有一對是有台的字牌（中、發、白、自己的門風或圈風），留那一對，碰出來也有 1 台：不影響速度時，這是好選擇。聽牌之前，教練不拿台數跟速度比，所以別的打法比較快時，它可能拆掉這一對；要不要留由你決定，只要還沒有哪張牌打了就能聽牌，覆盤都會標成「由你判斷」。',
         hand: '22s 77p CC',
       },
       {
@@ -212,8 +212,8 @@ export const EFFICIENCY_LESSONS: Lesson[] = [
       {
         title: 'Which honour first',
         titleZh: '先打哪張字牌',
-        body: 'Among lone honours, throw a guest wind (neither your seat wind nor the round wind) before 中, 發, 白, your seat wind or the round wind, because a pong of those scores 1 台. The coach breaks ties this way too, though for it 台 never outweighs speed. A pair of a value honour is different: any player’s discard can make it a set, and the 碰 scores 1 台. The coach pongs it whenever that brings the hand closer to ready.',
-        bodyZh: '同樣是孤張字牌，先打客風（不是自己門風、也不是圈風的風牌），中、發、白和門風、圈風晚一點打，因為碰出來有 1 台。教練在其他條件一樣時也是這樣選，不過對它來說，台數從來比不上速度。有台的字牌如果已經成對就不一樣了：任何一家打出來都能碰成一組刻子，還多 1 台。只要碰了能更接近聽牌，教練就會碰。',
+        body: 'Among lone honours, throw a guest wind (neither your seat wind nor the round wind) before 中, 發, 白, your seat wind or the round wind, because a pong of those scores 1 台. The coach breaks ties this way too, though before its hand is ready, 台 never outweigh speed for it. A pair of a value honour is different: any player’s discard can make it a set, and the 碰 scores 1 台. The coach pongs it whenever that brings the hand closer to ready.',
+        bodyZh: '同樣是孤張字牌，先打客風（不是自己門風、也不是圈風的風牌），中、發、白和門風、圈風晚一點打，因為碰出來有 1 台。教練在其他條件一樣時也是這樣選，不過在聽牌之前，對它來說台數比不上速度。有台的字牌如果已經成對就不一樣了：任何一家打出來都能碰成一組刻子，還多 1 台。只要碰了能更接近聽牌，教練就會碰。',
         hand: 'W C',
       },
       {

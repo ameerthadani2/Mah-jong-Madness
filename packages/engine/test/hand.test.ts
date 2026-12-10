@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countsFromKinds, decompose, discardOptions, isComplete, kindsFromString, shanten, waits, kindFromCode, kindsToString } from '../src/index';
+import { countsFromKinds, decompose, discardOptions, isComplete, isWinningHand, kindsFromString, shanten, waits, kindFromCode, kindsToString, type Counts } from '../src/index';
 
 const c = (s: string) => countsFromKinds(kindsFromString(s));
 
@@ -48,6 +48,63 @@ describe('waits', () => {
     expect(kindsToString(waits(hand, 4, c('9999m')))).toBe('6m');
     // Three blocked copies leave one live 9m.
     expect(kindsToString(waits(hand, 4, c('999m')))).toBe('6m 9m');
+  });
+  it('tries only the kinds that can join a held tile, and finds the same waits as trying all 34', () => {
+    // The plain answer: every kind, in order, that completes the hand and is not all held already.
+    const allKinds = (counts: Counts, setsNeeded: number, blocked: Counts | undefined, ligu: boolean): number[] => {
+      const out: number[] = [];
+      const t = counts.slice();
+      for (let k = 0; k < 34; k++) {
+        if (t[k] + (blocked?.[k] ?? 0) >= 4) continue;
+        t[k]++;
+        if (isWinningHand(t, setsNeeded, ligu)) out.push(k);
+        t[k]--;
+      }
+      return out;
+    };
+    let seed = 11;
+    const rnd = (n: number) => Math.floor(((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x80000000) * n);
+    const add = (counts: Counts, k: number, n: number) => counts[k] + n <= 4 && ((counts[k] += n), true);
+    let ready = 0;
+    for (let i = 0; i < 3000; i++) {
+      const setsNeeded = i % 3 === 0 ? 5 : rnd(6);
+      // Kinds from one suit (many waits), from one suit and the honours, or from anywhere.
+      const pool = i % 4 === 0 ? 9 : i % 4 === 1 ? 34 : 0;
+      const pick = () => (pool === 9 ? rnd(9) : pool === 34 ? rnd(34) : [rnd(9), 27 + rnd(7)][rnd(2)]);
+      const counts = countsFromKinds([]);
+      const liguShape = setsNeeded === 5 && i % 5 === 0;
+      if (liguShape) {
+        // Seven pairs and a triplet, less one tile.
+        let pairs = 0;
+        while (pairs < 7) if (add(counts, pick(), 2)) pairs++;
+        while (!add(counts, pick(), 3));
+      } else {
+        // Sets and a pair, less one tile; every third hand is random tiles instead.
+        if (i % 3 === 2) {
+          for (let n = 0; n < setsNeeded * 3 + 2; ) if (add(counts, pick(), 1)) n++;
+        } else {
+          while (!add(counts, pick(), 2));
+          for (let n = 0; n < setsNeeded; ) {
+            const k = pick();
+            if (rnd(2) === 0 && k < 27 && k % 9 <= 6 && counts[k] < 4 && counts[k + 1] < 4 && counts[k + 2] < 4) {
+              counts[k]++;
+              counts[k + 1]++;
+              counts[k + 2]++;
+              n++;
+            } else if (add(counts, k, 3)) n++;
+          }
+        }
+      }
+      const held = [...counts.keys()].filter((k) => counts[k] > 0);
+      counts[held[rnd(held.length)]]--;
+      const blocked = i % 2 === 0 ? undefined : countsFromKinds([rnd(34), rnd(34), rnd(34)]);
+      for (const ligu of [false, true]) {
+        const w = waits(counts, setsNeeded, blocked, ligu);
+        expect(w, `hand ${i}`).toEqual(allKinds(counts, setsNeeded, blocked, ligu));
+        if (w.length > 0) ready++;
+      }
+    }
+    expect(ready).toBeGreaterThan(2000);
   });
   it('counts concealed and blocked copies together', () => {
     // 5m pair wait with one 5m held and three more in a meld: no 5m is left.

@@ -12,6 +12,7 @@ import { applyAction, dealFromSnapshot, legalActions, sameAction, type Action, t
 import {
   claimNames,
   closeCallSafer,
+  describeKind,
   efficientDiscard,
   fillTemplate,
   HINT_REASON_KEYS,
@@ -21,21 +22,28 @@ import {
   mostEfficient,
   percent,
   REVIEW_DANGER_GAP,
+  shownTai,
   tradeKind,
+  tradeParts,
+  waitWorth,
+  worthMore,
+  worthParams,
   type Reason,
   type ReasonLocale,
   type ReasonParams,
   type ReasonTemplate,
 } from './hints';
 import { type RuleSet } from './rules';
+import { VALUE_TOLERANCE, valueTileScore } from './valuecount';
 import { isHonorKind, kindInfo, kindOf, KIND_WIND, SUIT_EN, SUIT_ZH, type Kind, type Suit, type TileId } from './tiles';
 
 /**
  * How a move compares with the coach's. `choice` is the neutral verdict for a move a lesson teaches as the
  * player's own judgement (a fold, two or more from ready against a player who looks ready, to a tile clearly safer
- * than the coach's; keeping a value-honour pair; playing for a flush with eleven or more of a suit; a 碰 of a value
- * honour that keeps the hand as close to ready): the coach plays otherwise, and the line says what it would have
- * done and why.
+ * than the coach's; before the hand is ready, keeping a value-honour pair or playing for a flush with eleven or more
+ * of a suit; once it is ready, the wider wait against the one worth more or the other way round, when the value
+ * puzzles' count calls the two close and the player's tile is not clearly less safe; a 碰 of a value honour that keeps the hand as close to ready): the coach plays
+ * otherwise, and the line says what it would have done and why.
  */
 export type MoveGrade = 'best' | 'good' | 'choice' | 'inaccuracy' | 'mistake' | 'blunder';
 
@@ -107,6 +115,29 @@ export const REVIEW_REASON_KEYS = {
     en: 'Discarding %{actualName} was the coach’s choice: %{effName} keeps more tiles that improve your hand, but after %{actualName} the tiles you need are easier to get from other players’ discards.',
     'zh-TW': '打 %{actualName} 跟教練的選擇一樣：打 %{effName} 進張比較多，但打 %{actualName} 之後要的牌比較容易從別人打出的牌拿到。',
   },
+  // The coach's own ready tile, which keeps fewer winning tiles than `effName` because its wait is worth more
+  // (`worthMore`): each wait with its tiles, copies left and 台, and what a win pays on average (`worthParams`). Its
+  // ready lines are chosen by `READY_LINES` too.
+  'review.discard.coachWorthMore': {
+    en: 'Discarding %{actualEn} was the coach’s choice: %{effEn} leaves more winning tiles, but the wait after %{actualEn} is worth more. Waiting on %{waits}, a win pays about %{points} points on average, against about %{otherPoints} waiting on %{otherWaits}.',
+    'zh-TW': '打 %{actualName} 跟教練的選擇一樣：打 %{effName} 聽的張數比較多，但打 %{actualName} 之後聽的牌比較大。聽 %{waitsZh}，胡了平均約 %{points} 分；聽 %{otherWaitsZh}，約 %{otherPoints} 分。',
+  },
+  // The same when the safety edge was needed too (`tradeKind` 'saferValue') and neither edge alone, with the speed part,
+  // would have been enough, but the two together were (`READY_LINES` coachSaferWorthMore).
+  'review.discard.coachSaferWorthMore': {
+    en: 'Discarding %{actualEn} was the coach’s choice: %{effEn} leaves more winning tiles, but %{actualEn} is less likely to give another player a win, and the wait after it is worth more. Waiting on %{waits}, a win pays about %{points} points on average, against about %{otherPoints} waiting on %{otherWaits}. Neither edge alone would have made up for the extra tiles; together they did.',
+    'zh-TW': '打 %{actualName} 跟教練的選擇一樣：打 %{effName} 聽的張數比較多，但打 %{actualName} 比較不會讓別人胡，之後聽的牌也比較大。聽 %{waitsZh}，胡了平均約 %{points} 分；聽 %{otherWaitsZh}，約 %{otherPoints} 分。光靠其中一項抵不過少聽的張數，兩項加起來才划算。',
+  },
+  // The same when one edge alone, with the speed part, would have been enough (`READY_LINES` coachSaferWorthMoreAlone).
+  'review.discard.coachSaferWorthMoreAlone': {
+    en: 'Discarding %{actualEn} was the coach’s choice: %{effEn} leaves more winning tiles, but %{actualEn} is less likely to give another player a win, and the wait after it is worth more. Waiting on %{waits}, a win pays about %{points} points on average, against about %{otherPoints} waiting on %{otherWaits}. Even one of these edges alone would have made up for the extra tiles.',
+    'zh-TW': '打 %{actualName} 跟教練的選擇一樣：打 %{effName} 聽的張數比較多，但打 %{actualName} 比較不會讓別人胡，之後聽的牌也比較大。聽 %{waitsZh}，胡了平均約 %{points} 分；聽 %{otherWaitsZh}，約 %{otherPoints} 分。光靠其中一項，就已經抵得過少聽的張數。',
+  },
+  // The same, when even the two edges together, without the tie-breaks, fell short: the tie-breaks made up the rest.
+  'review.discard.coachSaferWorthMoreTie': {
+    en: 'Discarding %{actualEn} was the coach’s choice: %{effEn} leaves more winning tiles, but %{actualEn} is less likely to give another player a win, and the wait after it is worth more. Waiting on %{waits}, a win pays about %{points} points on average, against about %{otherPoints} waiting on %{otherWaits}. Neither edge alone, nor the two together, would have made up for the extra tiles; the coach’s order for close tiles, which also lets %{actualEn} go first, made up the rest.',
+    'zh-TW': '打 %{actualName} 跟教練的選擇一樣：打 %{effName} 聽的張數比較多，但打 %{actualName} 比較不會讓別人胡，之後聽的牌也比較大。聽 %{waitsZh}，胡了平均約 %{points} 分；聽 %{otherWaitsZh}，約 %{otherPoints} 分。光靠其中一項，或兩項加起來，都還抵不過少聽的張數；兩張牌接近時教練本來也先打 %{actualName}，這一點補足了差距。',
+  },
   'review.discard.coachClose': {
     en: 'Discarding %{actualName} was the coach’s choice, in a close call with %{effName}: counting the tiles other players’ discards can bring, your chances were about the same either way.',
     'zh-TW': '打 %{actualName} 跟教練的選擇一樣，跟打 %{effName} 差不多：把別人打出的牌也算進去，兩種打法的機會差不多。',
@@ -116,10 +147,18 @@ export const REVIEW_REASON_KEYS = {
     en: 'Discarding %{actualName} was the coach’s choice, in a close call with %{effName}: counting the tiles other players’ discards can bring, your chances were about the same either way, and %{actualName} was slightly less likely to deal in.',
     'zh-TW': '打 %{actualName} 跟教練的選擇一樣，跟打 %{effName} 差不多：把別人打出的牌也算進去，兩種打法的機會差不多，而 %{actualName} 稍微比較不會放槍。',
   },
-  // Another tile than the coach's, as close to ready, within 5 percent of its improving tiles and about as safe.
+  // Another tile than the coach's, as close to ready, within 5 percent of its improving tiles and about as safe; when
+  // both leave the hand ready, also from 95 to 105 percent of its winning tiles, within READY_EVEN in expected points
+  // and accepted by the value puzzles' count (`READY_LINES` asGood).
   'review.discard.asGood': {
     en: 'Discarding %{actualName} was as good as the coach’s %{bestName}: as close to ready, with about as many tiles that improve your hand, and about as safe.',
     'zh-TW': '打 %{actualName} 跟教練打 %{bestName} 一樣好：離聽牌一樣近，進張差不多，也差不多安全。',
+  },
+  // Both ready, the player's tile keeping more than 105 percent of the coach's winning tiles, and "as good" by the
+  // coach's count (`READY_LINES` asGoodWider): the coach turned the wider wait down by a small margin.
+  'review.discard.asGoodWider': {
+    en: 'Discarding %{actualName} was as good as the coach’s %{bestName}: your hand stays ready with more winning tiles, and %{actualName} is about as safe. The coach puts its own tile first, but by its count the difference is small.',
+    'zh-TW': '打 %{actualName} 跟教練打 %{bestName} 一樣好：一樣聽牌，聽的張數還比較多，也差不多安全。教練把自己那張排在前面，但照它的算法差別很小。',
   },
   // At least REVIEW_DANGER_GAP likelier to deal in: the first form when the coach's read of some opponent reached
   // LOOKS_READY, the Quiet form otherwise.
@@ -153,12 +192,110 @@ export const REVIEW_REASON_KEYS = {
     'zh-TW': '這是這局最後一張打出的牌：你已經不可能胡，只要看安全，而打 %{bestName} 比較不會放槍（照教練的估計是 %{bestRisk}%，打 %{actualName} 是 %{actualRisk}%）。',
   },
   'review.discard.valuePair': {
-    en: 'You kept the pair of %{bestName} for its 台, as the lessons suggest, and stayed as close to ready: that is your call. The coach would throw %{bestName}: it plays for speed and safety and does not weigh 台 against speed.',
-    'zh-TW': '你為了台數留著 %{bestName} 的對子，這是課程建議的做法，離聽牌也一樣近：要不要留由你判斷。教練會打 %{bestName}：它只求快和安全，不拿台數跟速度比。',
+    en: 'You kept the pair of %{bestName} for its 台, as the lessons suggest, and stayed as close to ready: that is your call. The coach would throw %{bestName}: until its hand is ready it plays for speed and safety and does not weigh 台 against speed.',
+    'zh-TW': '你為了台數留著 %{bestName} 的對子，這是課程建議的做法，離聽牌也一樣近：要不要留由你判斷。教練會打 %{bestName}：聽牌之前，它只求快和安全，不拿台數跟速度比。',
   },
   'review.discard.flush': {
-    en: 'You threw %{actualName} to keep %{suit} for a flush, as the lessons suggest with eleven or more tiles of one suit, and stayed as close to ready: that is your call. The coach would throw %{bestName}: it plays for speed and safety and does not weigh 台 against speed.',
-    'zh-TW': '你打 %{actualName}，留著%{suitZh}做一色，這是課程在同一門有十一張以上時建議的做法，離聽牌也一樣近：要不要做由你判斷。教練會打 %{bestName}：它只求快和安全，不拿台數跟速度比。',
+    en: 'You threw %{actualName} to keep %{suit} for a flush, as the lessons suggest with eleven or more tiles of one suit, and stayed as close to ready: that is your call. The coach would throw %{bestName}: until its hand is ready it plays for speed and safety and does not go for patterns.',
+    'zh-TW': '你打 %{actualName}，留著%{suitZh}做一色，這是課程在同一門有十一張以上時建議的做法，離聽牌也一樣近：要不要做由你判斷。教練會打 %{bestName}：聽牌之前，它只求快和安全，不刻意做牌型。',
+  },
+  // Both ready, and the player kept the wider wait where the coach takes the wait worth more (`worthMore`), or the
+  // wait worth more where the coach takes the wider one. Every line between two ready discards is chosen by its
+  // condition in `READY_LINES`, which says when what it claims is true of the coach's numbers; the grade comes from the
+  // case (`readyLine`). `waits` is the player's wait. English names tiles with their English names too
+  // (`describeKind`), as the wait lists do.
+  'review.discard.widerWait': {
+    en: 'You kept the wider wait, %{waits}: more winning tiles than the coach’s (%{more} more). The coach would throw %{bestEn} and wait on %{otherWaits}: fewer tiles, but a win pays about %{otherPoints} points on average against about %{points}, and it judged that worth more. By the count of the Keep the 台 puzzles (tiles left times what a win pays), your wait is close enough, so this is your call, as the 台 value lessons teach.',
+    'zh-TW': '你留下比較寬的聽法，聽 %{waitsZh}，比教練的多 %{more} 張。教練會打 %{bestName}，聽 %{otherWaitsZh}：張數比較少，但胡了平均約 %{otherPoints} 分，你的約 %{points} 分，它認為那樣比較划算。照「保住台數」題目的算法（剩下的張數乘上胡了能拿的分數），你的聽法差不了多少，所以由你判斷，「做台」課程也這樣教。',
+  },
+  'review.discard.widerWaitAsMuch': {
+    en: 'You kept the wider wait, %{waits}: more winning tiles than the coach’s (%{more} more). The coach would throw %{bestEn} and wait on %{otherWaits}: fewer tiles, but a win pays about %{otherPoints} points on average against about %{points}. It reckons your chance of winning, which grows more slowly than the number of tiles, so it gives up tiles for a bigger win sooner than the Keep the 台 puzzles do. By their count (tiles left times what a win pays), your wait is worth at least as much, so this is your call, as the 台 value lessons teach.',
+    'zh-TW': '你留下比較寬的聽法，聽 %{waitsZh}，比教練的多 %{more} 張。教練會打 %{bestName}，聽 %{otherWaitsZh}：張數比較少，但胡了平均約 %{otherPoints} 分，你的約 %{points} 分。它算的是胡牌的機會，而機會不會跟張數成正比增加，所以它比「保住台數」題目更願意為了胡得大而少聽幾張。照題目的算法（剩下的張數乘上胡了能拿的分數），你的聽法至少一樣值錢，所以由你判斷，「做台」課程也這樣教。',
+  },
+  // The same wider wait, when the product favours the coach's wait but the wider wait's chance of winning is up by at
+  // least as much as its tiles (`widerWaitAsMuchAhead`); or when the product comes out about even and a safety edge
+  // under the one-point floor (`widerWaitAsMuchCloseSafer`) or the tie-breaks (`widerWaitAsMuchClose`) tipped it.
+  'review.discard.widerWaitAsMuchAhead': {
+    en: 'You kept the wider wait, %{waits}: more winning tiles than the coach’s (%{more} more). The coach would throw %{bestEn} and wait on %{otherWaits}: fewer tiles, but a win pays about %{otherPoints} points on average against about %{points}. By its count (the chance of winning times what a win pays), its own wait still comes out ahead. By the count of the Keep the 台 puzzles (tiles left times what a win pays), your wait is worth at least as much, so this is your call, as the 台 value lessons teach.',
+    'zh-TW': '你留下比較寬的聽法，聽 %{waitsZh}，比教練的多 %{more} 張。教練會打 %{bestName}，聽 %{otherWaitsZh}：張數比較少，但胡了平均約 %{otherPoints} 分，你的約 %{points} 分。照它的算法（胡牌的機會乘上胡了能拿的分數），還是它的聽法比較划算。照「保住台數」題目的算法（剩下的張數乘上胡了能拿的分數），你的聽法至少一樣值錢，所以由你判斷，「做台」課程也這樣教。',
+  },
+  'review.discard.widerWaitAsMuchCloseSafer': {
+    en: 'You kept the wider wait, %{waits}: more winning tiles than the coach’s (%{more} more). The coach would throw %{bestEn} and wait on %{otherWaits}: fewer tiles, but a win pays about %{otherPoints} points on average against about %{points}. By its count (the chance of winning times what a win pays), the two waits come out about even, and %{bestEn} is slightly less likely to give another player a win, which tipped it. By the count of the Keep the 台 puzzles (tiles left times what a win pays), your wait is worth at least as much, so this is your call, as the 台 value lessons teach.',
+    'zh-TW': '你留下比較寬的聽法，聽 %{waitsZh}，比教練的多 %{more} 張。教練會打 %{bestName}，聽 %{otherWaitsZh}：張數比較少，但胡了平均約 %{otherPoints} 分，你的約 %{points} 分。照它的算法（胡牌的機會乘上胡了能拿的分數），兩種聽法差不多；打 %{bestName} 稍微比較不會讓別人胡，所以它選了這張。照「保住台數」題目的算法（剩下的張數乘上胡了能拿的分數），你的聽法至少一樣值錢，所以由你判斷，「做台」課程也這樣教。',
+  },
+  'review.discard.widerWaitAsMuchClose': {
+    en: 'You kept the wider wait, %{waits}: more winning tiles than the coach’s (%{more} more). The coach would throw %{bestEn} and wait on %{otherWaits}: fewer tiles, but a win pays about %{otherPoints} points on average against about %{points}. By its count (the chance of winning times what a win pays), the two waits come out about even, and between two tiles this close the coach lets %{bestEn} go first. By the count of the Keep the 台 puzzles (tiles left times what a win pays), your wait is worth at least as much, so this is your call, as the 台 value lessons teach.',
+    'zh-TW': '你留下比較寬的聽法，聽 %{waitsZh}，比教練的多 %{more} 張。教練會打 %{bestName}，聽 %{otherWaitsZh}：張數比較少，但胡了平均約 %{otherPoints} 分，你的約 %{points} 分。照它的算法（胡牌的機會乘上胡了能拿的分數），兩種聽法差不多；兩張牌這麼接近時，教練先打 %{bestName}。照「保住台數」題目的算法（剩下的張數乘上胡了能拿的分數），你的聽法至少一樣值錢，所以由你判斷，「做台」課程也這樣教。',
+  },
+  // A ready tile that keeps about as many winning tiles as the coach's (at least 95 percent, no more) but a smaller
+  // win, and that the value puzzles' count rejects (grade `good`), whatever part of the coach's lead is largest. The
+  // Often form adds that the coach's winning tiles also come more often (its claim-aware win chance is higher).
+  'review.discard.smallerWaitOften': {
+    en: 'You kept a wait with about as many winning tiles as the coach’s, %{waits}, but a smaller win: about %{points} points on average against about %{otherPoints}. The coach would throw %{bestEn} and wait on %{otherWaits}, and its winning tiles also come more often, counting the tiles other players’ discards can bring. By the count of the Keep the 台 puzzles (tiles left times what a win pays), the coach’s wait is clearly worth more.',
+    'zh-TW': '你留下的聽法是 %{waitsZh}，張數跟教練的差不多，但胡得比較小：平均約 %{points} 分，教練的約 %{otherPoints} 分。教練會打 %{bestName}，聽 %{otherWaitsZh}；把別人打出的牌也算進去，它聽的牌也比較常來。照「保住台數」題目的算法（剩下的張數乘上胡了能拿的分數），教練的聽法明顯比較值錢。',
+  },
+  'review.discard.smallerWait': {
+    en: 'You kept a wait with about as many winning tiles as the coach’s, %{waits}, but a smaller win: about %{points} points on average against about %{otherPoints}. The coach would throw %{bestEn} and wait on %{otherWaits}. By the count of the Keep the 台 puzzles (tiles left times what a win pays), the coach’s wait is clearly worth more.',
+    'zh-TW': '你留下的聽法是 %{waitsZh}，張數跟教練的差不多，但胡得比較小：平均約 %{points} 分，教練的約 %{otherPoints} 分。教練會打 %{bestName}，聽 %{otherWaitsZh}。照「保住台數」題目的算法（剩下的張數乘上胡了能拿的分數），教練的聽法明顯比較值錢。',
+  },
+  'review.discard.widerWaitSmaller': {
+    en: 'You kept the wider wait, %{waits}: more winning tiles than the coach’s (%{more} more). The coach would throw %{bestEn} and wait on %{otherWaits}: fewer tiles, but a win pays about %{otherPoints} points on average against about %{points}. By the count of the Keep the 台 puzzles (tiles left times what a win pays), the coach’s wait is clearly worth more: the extra tiles do not make up for the smaller wins.',
+    'zh-TW': '你留下比較寬的聽法，聽 %{waitsZh}，比教練的多 %{more} 張。教練會打 %{bestName}，聽 %{otherWaitsZh}：張數比較少，但胡了平均約 %{otherPoints} 分，你的約 %{points} 分。照「保住台數」題目的算法（剩下的張數乘上胡了能拿的分數），教練的聽法明顯比較值錢：多聽的張數補不回胡得比較小。',
+  },
+  'review.discard.widerWaitLessSafe': {
+    en: 'You kept the wider wait, %{waits}: more winning tiles than the coach’s (%{more} more). The coach would throw %{bestEn} and wait on %{otherWaits}: fewer tiles, but a win pays about %{otherPoints} points on average against about %{points}, and %{bestEn} is also less likely to give another player a win (%{bestRisk}% against %{actualRisk}% for %{actualEn}, by the coach’s read). It judged the two together worth more than the extra tiles.',
+    'zh-TW': '你留下比較寬的聽法，聽 %{waitsZh}，比教練的多 %{more} 張。教練會打 %{bestName}，聽 %{otherWaitsZh}：張數比較少，但胡了平均約 %{otherPoints} 分，你的約 %{points} 分；而且打 %{bestName} 比較不會讓別人胡（照教練的估計是 %{bestRisk}%，打 %{actualName} 是 %{actualRisk}%）。它認為這兩點加起來，比多聽的張數划算。',
+  },
+  'review.discard.widerWaitLessSafeTie': {
+    en: 'You kept the wider wait, %{waits}: more winning tiles than the coach’s (%{more} more). The coach would throw %{bestEn} and wait on %{otherWaits}: fewer tiles, but a win pays about %{otherPoints} points on average against about %{points}, and %{bestEn} is also less likely to give another player a win (%{bestRisk}% against %{actualRisk}% for %{actualEn}, by the coach’s read). By its count the two together did not quite make up for the extra tiles; its order for close tiles, which also lets %{bestEn} go first, made up the rest.',
+    'zh-TW': '你留下比較寬的聽法，聽 %{waitsZh}，比教練的多 %{more} 張。教練會打 %{bestName}，聽 %{otherWaitsZh}：張數比較少，但胡了平均約 %{otherPoints} 分，你的約 %{points} 分；而且打 %{bestName} 比較不會讓別人胡（照教練的估計是 %{bestRisk}%，打 %{actualName} 是 %{actualRisk}%）。照它的算法，這兩點加起來還抵不過多聽的張數；兩張牌接近時它本來也先打 %{bestName}，這一點補足了差距。',
+  },
+  'review.discard.widerWaitLessSafeValue': {
+    en: 'You kept the wider wait, %{waits}: more winning tiles than the coach’s (%{more} more). The coach would throw %{bestEn} and wait on %{otherWaits}: fewer tiles, but a win pays about %{otherPoints} points on average against about %{points}, and it judged the bigger win alone worth more than the extra tiles. %{bestEn} is also less likely to give another player a win (%{bestRisk}% against %{actualRisk}% for %{actualEn}, by the coach’s read).',
+    'zh-TW': '你留下比較寬的聽法，聽 %{waitsZh}，比教練的多 %{more} 張。教練會打 %{bestName}，聽 %{otherWaitsZh}：張數比較少，但胡了平均約 %{otherPoints} 分，你的約 %{points} 分；光是胡得比較大，它就認為比多聽的張數划算。而且打 %{bestName} 也比較不會讓別人胡（照教練的估計是 %{bestRisk}%，打 %{actualName} 是 %{actualRisk}%）。',
+  },
+  'review.discard.valueWait': {
+    en: 'You kept the wait worth more, %{waits}: a win pays about %{points} points on average against about %{otherPoints}. The coach would throw %{bestEn} and wait on %{otherWaits}, %{more} more: counting how often each tile comes, it judged the wider wait worth more. By the count of the Keep the 台 puzzles (tiles left times what a win pays), your wait is close enough, so this is your call.',
+    'zh-TW': '你留下比較大的聽法，聽 %{waitsZh}，胡了平均約 %{points} 分，教練的約 %{otherPoints} 分。教練會打 %{bestName}，聽 %{otherWaitsZh}，多 %{more} 張：把每張牌多常出現算進去，它認為比較寬的聽法划算。照「保住台數」題目的算法（剩下的張數乘上胡了能拿的分數），你的聽法差不了多少，所以由你判斷。',
+  },
+  'review.discard.valueWaitAsMuch': {
+    en: 'You kept the wait worth more, %{waits}: a win pays about %{points} points on average against about %{otherPoints}. The coach would throw %{bestEn} and wait on %{otherWaits}, %{more} more: counting how often each tile comes, it judged the wider wait worth more. By the count of the Keep the 台 puzzles (tiles left times what a win pays), your wait is worth at least as much, so this is your call.',
+    'zh-TW': '你留下比較大的聽法，聽 %{waitsZh}，胡了平均約 %{points} 分，教練的約 %{otherPoints} 分。教練會打 %{bestName}，聽 %{otherWaitsZh}，多 %{more} 張：把每張牌多常出現算進去，它認為比較寬的聽法划算。照「保住台數」題目的算法（剩下的張數乘上胡了能拿的分數），你的聽法至少一樣值錢，所以由你判斷。',
+  },
+  // The fallbacks between two ready discards (`READY_LINES`), when no line above holds. They show both waits and what
+  // each pays and claim only what the coach's numbers bear out: its winning tiles come more often and its chance of
+  // winning times what a win pays is higher (`readyFaster`); that product alone is higher (`readyCountAhead`); the
+  // product comes out about even (within READY_EVEN) and a safety edge under the one-point floor, the tie-breaks, or
+  // both together tipped it (`readyCloseSafer`, `readyClose`, `readyCloseBoth`); and, last, that the coach's count puts
+  // its tile first, which always holds (`readyAhead`).
+  'review.discard.readyFaster': {
+    en: 'You kept a ready hand waiting on %{waits}: a win pays about %{points} points on average. The coach would throw %{bestEn} and wait on %{otherWaits}, about %{otherPoints} a win. Counting the tiles other players’ discards can bring, its winning tiles come more often, and by its count (the chance of winning times what a win pays) its wait is worth more.',
+    'zh-TW': '你聽 %{waitsZh}，胡了平均約 %{points} 分。教練會打 %{bestName}，聽 %{otherWaitsZh}，胡了約 %{otherPoints} 分。把別人打出的牌也算進去，它聽的牌比較常來；照它的算法（胡牌的機會乘上胡了能拿的分數），它的聽法比較划算。',
+  },
+  'review.discard.readyCountAhead': {
+    en: 'You kept a ready hand waiting on %{waits}: a win pays about %{points} points on average. The coach would throw %{bestEn} and wait on %{otherWaits}, about %{otherPoints} a win. By its count (the chance of winning times what a win pays), its wait is worth more.',
+    'zh-TW': '你聽 %{waitsZh}，胡了平均約 %{points} 分。教練會打 %{bestName}，聽 %{otherWaitsZh}，胡了約 %{otherPoints} 分。照它的算法（胡牌的機會乘上胡了能拿的分數），它的聽法比較划算。',
+  },
+  'review.discard.readyCloseSafer': {
+    en: 'You kept a ready hand waiting on %{waits}: a win pays about %{points} points on average. The coach would throw %{bestEn} and wait on %{otherWaits}, about %{otherPoints} a win. By its count (the chance of winning times what a win pays), the two waits come out about even, and %{bestEn} is slightly less likely to give another player a win, which tipped it.',
+    'zh-TW': '你聽 %{waitsZh}，胡了平均約 %{points} 分。教練會打 %{bestName}，聽 %{otherWaitsZh}，胡了約 %{otherPoints} 分。照它的算法（胡牌的機會乘上胡了能拿的分數），兩種聽法差不多；打 %{bestName} 稍微比較不會讓別人胡，所以它選了這張。',
+  },
+  'review.discard.readyClose': {
+    en: 'You kept a ready hand waiting on %{waits}: a win pays about %{points} points on average. The coach would throw %{bestEn} and wait on %{otherWaits}, about %{otherPoints} a win. By its count (the chance of winning times what a win pays), the two waits come out about even, and between two tiles this close the coach lets %{bestEn} go first.',
+    'zh-TW': '你聽 %{waitsZh}，胡了平均約 %{points} 分。教練會打 %{bestName}，聽 %{otherWaitsZh}，胡了約 %{otherPoints} 分。照它的算法（胡牌的機會乘上胡了能拿的分數），兩種聽法差不多；兩張牌這麼接近時，教練先打 %{bestName}。',
+  },
+  'review.discard.readyCloseBoth': {
+    en: 'You kept a ready hand waiting on %{waits}: a win pays about %{points} points on average. The coach would throw %{bestEn} and wait on %{otherWaits}, about %{otherPoints} a win. By its count (the chance of winning times what a win pays), the two waits come out about even; %{bestEn} is slightly less likely to give another player a win, and between two tiles this close the coach would let it go first anyway. The two together tipped it.',
+    'zh-TW': '你聽 %{waitsZh}，胡了平均約 %{points} 分。教練會打 %{bestName}，聽 %{otherWaitsZh}，胡了約 %{otherPoints} 分。照它的算法（胡牌的機會乘上胡了能拿的分數），兩種聽法差不多；打 %{bestName} 稍微比較不會讓別人胡，兩張牌這麼接近時教練本來也會先打它，兩點加起來，所以它選了這張。',
+  },
+  'review.discard.readyAhead': {
+    en: 'You kept a ready hand waiting on %{waits}: a win pays about %{points} points on average. The coach would throw %{bestEn} and wait on %{otherWaits}, about %{otherPoints} a win. Counting the chance of winning, what a win pays, the chance of dealing in, and which tile it lets go first when two are close, the coach’s count puts %{bestEn} first.',
+    'zh-TW': '你聽 %{waitsZh}，胡了平均約 %{points} 分。教練會打 %{bestName}，聽 %{otherWaitsZh}，胡了約 %{otherPoints} 分。把胡牌的機會、胡了能拿的分數、放槍的機會，以及兩張牌接近時先打哪張，都算進去，教練算出來是打 %{bestName} 最好。',
+  },
+  // The coach's own ready tile, which keeps fewer winning tiles than `effName`, when none of its other lines holds.
+  'review.discard.coachReadyAhead': {
+    en: 'Discarding %{actualEn} was the coach’s choice: %{effEn} leaves more winning tiles. Waiting on %{waits}, a win pays about %{points} points on average, against about %{otherPoints} waiting on %{otherWaits}. Counting the chance of winning, what a win pays, the chance of dealing in, and which tile it lets go first when two are close, the coach’s count puts %{actualEn} first.',
+    'zh-TW': '打 %{actualName} 跟教練的選擇一樣：打 %{effName} 聽的張數比較多。聽 %{waitsZh}，胡了平均約 %{points} 分；聽 %{otherWaitsZh}，約 %{otherPoints} 分。把胡牌的機會、胡了能拿的分數、放槍的機會，以及兩張牌接近時先打哪張，都算進去，教練算出來是打 %{actualName} 最好。',
   },
   'review.discard.lessAcceptance': {
     en: '%{actualName} leaves you as many tiles from ready but accepts %{acceptanceActual} tiles; %{bestName} accepts %{acceptanceBest}.',
@@ -201,8 +338,8 @@ export const REVIEW_REASON_KEYS = {
   'review.call.noGainConcealed': { en: 'This %{claimName} did not bring you closer to ready and gave up 門清.', 'zh-TW': '這次%{claimZh}牌沒有讓你更接近聽牌，還放棄了門清。' },
   // The neutral verdict for a 碰 (or 槓) of a value honour that leaves the hand as close to ready: a lesson teaches it.
   'review.call.valuePong': {
-    en: 'A %{claimName} of %{honour} that leaves you as close to ready, for its %{tai} 台, is a judgement the lessons leave to you. The coach would pass: it plays for speed and safety and does not weigh 台 against speed, and the %{claimName} brings the hand no closer.',
-    'zh-TW': '%{claimZh}%{honour}，離聽牌一樣近，多 %{tai} 台：要不要%{claimZh}，課程讓你自己判斷。教練不會%{claimZh}：它只求快和安全，不拿台數跟速度比，這次%{claimZh}也沒有讓牌更接近聽牌。',
+    en: 'A %{claimName} of %{honour} that leaves you as close to ready, for its %{tai} 台, is a judgement the lessons leave to you. The coach would pass: it calls only to get closer to ready, never for 台 alone, and the %{claimName} brings the hand no closer.',
+    'zh-TW': '%{claimZh}%{honour}，離聽牌一樣近，多 %{tai} 台：要不要%{claimZh}，課程讓你自己判斷。教練不會%{claimZh}：它只為了更接近聽牌才吃碰，不會只為了台數，這次%{claimZh}也沒有讓牌更接近聽牌。',
   },
 
   'review.turn.win': { en: 'You took the win.', 'zh-TW': '你胡牌了。' },
@@ -326,6 +463,9 @@ function lessonDiscard(s: GameState, seat: number, mine: DiscardAdvice, top: Dis
   if (dDist > 0) return foldable && mine.danger - safestDanger(ranked) < REVIEW_DANGER_GAP ? 'fold' : null;
   if (dDist !== 0 || riskier) return null;
   if (foldable) return 'foldSafer';
+  // Value pairs and flushes are the player's call only before the hand is ready: once a discard leaves it ready, the
+  // coach weighs what each wait is worth (`gradeMove` judges two ready waits on their own).
+  if (distanceOf(top) === 0) return null;
   // Value, "Keep value pairs": the coach breaks a pair of an honour that scores for this seat; the player keeps it.
   const pair = s.players[seat].hand.filter((t) => kindOf(t) === top.kind).length === 2;
   if (isHonorKind(top.kind) && honourTai(s, seat, top.kind) > 0 && pair) return 'valuePair';
@@ -334,6 +474,282 @@ function lessonDiscard(s: GameState, seat: number, mine: DiscardAdvice, top: Dis
   if (suit >= 0 && top.kind < KIND_WIND && Math.floor(top.kind / 9) === suit && !(mine.kind < KIND_WIND && Math.floor(mine.kind / 9) === suit)) return 'flush';
   return null;
 }
+
+/**
+ * The Keep the 台 (value) puzzles' count of the wait `d` leaves `seat` with (`valueTileScore`, the puzzles' own
+ * count): the sum over its live winning tiles of what a win on each pays at this table's 底 and 台值, a quarter of the
+ * wins self-drawn. The 台 are the ones the table's scorer shows (`shownTai`): a dealer's win counts 莊家 and 連莊, any
+ * other seat's does not, as in the puzzles. Not the coach's own count, which also weighs how often each tile comes
+ * and pays the dealer's extra 台 whoever wins (`readyPayment`).
+ */
+export function valuePuzzleCount(s: GameState, seat: number, d: DiscardAdvice): number {
+  let sum = 0;
+  for (const w of waitWorth(s, seat, d).waits) sum += w.live * valueTileScore(s.rules, shownTai(s, seat, w.taiDiscard), shownTai(s, seat, w.taiSelf));
+  return sum;
+}
+
+/**
+ * Two ready waits "come out about even" by the coach's count (the chance of winning times what a win pays) when the
+ * two products differ by at most this share of the larger; and the review calls another ready tile "as good as" the
+ * coach's only when the coach's lead in expected points is at most this share of what its own wait is expected to win
+ * (`READY_LINES` asGood). One twentieth.
+ */
+export const READY_EVEN = 0.05;
+
+/**
+ * The coach's numbers for two discards at the same distance that leave the hand ready, from which the review's lines
+ * about them are chosen (`READY_LINES`): `top` is the coach's tile, `other` the player's, or, for a line about the
+ * coach's own tile, the most efficient one (`mostEfficient`).
+ */
+export interface ReadyFacts {
+  top: DiscardAdvice;
+  other: DiscardAdvice;
+  /** What a win on each wait pays on average, rounded, as the line shows it (`waitWorth`). */
+  paysTop: number;
+  paysOther: number;
+  /** The Keep the 台 puzzles' count of each wait (`valuePuzzleCount`). */
+  puzzleTop: number;
+  puzzleOther: number;
+  /** Each wait's live winning tiles weighted by how often each comes (`ReadyWait.weight`), times what a win on each pays. */
+  freqTop: number;
+  freqOther: number;
+  /** `tradeParts(top, other)`, `tradeKind(top, other)`, and the coach's lead in expected points (`top.score - other.score`). */
+  parts: ReturnType<typeof tradeParts>;
+  kind: ReturnType<typeof tradeKind>;
+  lead: number;
+  /** The other tile is at least REVIEW_DANGER_GAP likelier to deal in; the coach's read puts some opponent at LOOKS_READY. */
+  riskier: boolean;
+  looked: boolean;
+}
+
+/** The facts `READY_LINES` reads, for the coach's `top` and the `other` ready discard. */
+export function readyFacts(s: GameState, seat: number, top: DiscardAdvice, other: DiscardAdvice): ReadyFacts {
+  const freq = (d: DiscardAdvice): number => waitWorth(s, seat, d).waits.reduce((a, w) => a + w.weight * w.points, 0);
+  return {
+    top,
+    other,
+    paysTop: waitWorth(s, seat, top).points,
+    paysOther: waitWorth(s, seat, other).points,
+    puzzleTop: valuePuzzleCount(s, seat, top),
+    puzzleOther: valuePuzzleCount(s, seat, other),
+    freqTop: freq(top),
+    freqOther: freq(other),
+    parts: tradeParts(top, other),
+    kind: tradeKind(top, other),
+    lead: top.score - other.score,
+    riskier: other.danger - top.danger >= REVIEW_DANGER_GAP,
+    looked: likeliestReady(s, seat) >= LOOKS_READY,
+  };
+}
+
+/** The coach's chance of winning times what a win pays, for a ready discard. */
+const product = (d: DiscardAdvice): number => (d.winChance ?? 0) * (d.winValue ?? 0);
+const bothReady = (f: ReadyFacts): boolean => distanceOf(f.top) === 0 && distanceOf(f.other) === 0;
+/** A win on `a`'s wait pays more than on `b`'s, as the coach counts it and as the line shows it. */
+const paysMore = (f: ReadyFacts, coachsMore: boolean): boolean =>
+  coachsMore
+    ? (f.top.winValue ?? 0) > (f.other.winValue ?? 0) && f.paysTop > f.paysOther
+    : (f.other.winValue ?? 0) > (f.top.winValue ?? 0) && f.paysOther > f.paysTop;
+const accepts = (f: ReadyFacts): boolean => f.puzzleOther >= VALUE_TOLERANCE * f.puzzleTop;
+const productAhead = (f: ReadyFacts): boolean => product(f.top) > product(f.other);
+/** The two products come out about even: they differ by at most READY_EVEN of the larger. */
+const even = (f: ReadyFacts): boolean => Math.abs(product(f.top) - product(f.other)) <= READY_EVEN * Math.max(product(f.top), product(f.other));
+/** About even and not already in the coach's favour, so that something else "tipped it": the close-call lines. */
+const closeEven = (f: ReadyFacts): boolean => even(f) && !productAhead(f);
+/** The coach's winning tiles come more often: its claim-aware chance of winning is higher. */
+const oftener = (f: ReadyFacts): boolean => (f.top.winChance ?? 0) > (f.other.winChance ?? 0);
+/** A safety edge under the one-point floor: the coach's tile is slightly less likely to deal in, and its part is positive. */
+const slightlySafer = (f: ReadyFacts): boolean => f.top.danger < f.other.danger && !f.riskier && f.parts.safety > 0;
+/** That edge tipped it: it is at least the tie-breaks, and with the products it alone keeps the coach's tile ahead. */
+const tipSafer = (f: ReadyFacts): boolean => slightlySafer(f) && f.parts.safety >= f.parts.tieBreak && f.parts.speed + f.parts.value + f.parts.safety > 0;
+/** The tie-breaks tipped it: they are positive, at least the safety part, and with the products alone keep it ahead. */
+const tipTie = (f: ReadyFacts): boolean => f.parts.tieBreak > 0 && f.parts.tieBreak >= f.parts.safety && f.parts.speed + f.parts.value + f.parts.tieBreak > 0;
+/** The player kept the wider wait where a win on the coach's pays more. */
+const widerKept = (f: ReadyFacts): boolean => bothReady(f) && f.other.acceptance > f.top.acceptance && paysMore(f, true);
+/** The player kept the wait that pays more where the coach's keeps more winning tiles. */
+const valueKept = (f: ReadyFacts): boolean => bothReady(f) && f.top.acceptance > f.other.acceptance && paysMore(f, false);
+/** About as many winning tiles as the coach's (at least 95 percent, no more), but a smaller win. */
+const smallerKept = (f: ReadyFacts): boolean =>
+  bothReady(f) && f.other.acceptance <= f.top.acceptance && f.other.acceptance >= 0.95 * f.top.acceptance && paysMore(f, true);
+/** The coach's own tile keeps fewer winning tiles than the most efficient (`other`). */
+const coachFewer = (f: ReadyFacts): boolean => bothReady(f) && f.other.acceptance > f.top.acceptance;
+/** The coach's own tile, with fewer winning tiles, is clearly safer and its wait pays more, both needed (`tradeKind`). */
+const coachSaferValue = (f: ReadyFacts): boolean =>
+  coachFewer(f) && f.kind === 'saferValue' && paysMore(f, true) && f.other.danger - f.top.danger >= REVIEW_DANGER_GAP;
+/**
+ * The speed part of the coach's lead over the other tile at whichever wait's value makes it cost more: `tradeParts`
+ * counts it at the other tile's value of a win, and here it is also counted at the coach's own.
+ */
+const speedAtEither = (f: ReadyFacts): number => {
+  const atCoachs = ((f.top.winChance ?? 0) - (f.other.winChance ?? 0)) * (f.top.winValue ?? 0) * (1 - f.other.danger);
+  return Math.min(f.parts.speed, atCoachs);
+};
+/** About as many winning tiles as the coach's: from 95 to 105 percent. */
+const aboutAsMany = (f: ReadyFacts): boolean => f.other.acceptance >= 0.95 * f.top.acceptance && f.other.acceptance <= 1.05 * f.top.acceptance;
+/** The other tile is as good as the coach's by the coach's count: not clearly less safe, the coach's lead within READY_EVEN of its expected win, and accepted by the puzzles. */
+const asGoodByCount = (f: ReadyFacts): boolean => bothReady(f) && !f.riskier && f.lead <= READY_EVEN * product(f.top) && accepts(f);
+
+/**
+ * Every review line about two discards that leave the hand ready, with the condition under which what it says is true
+ * of the coach's own numbers (`ReadyFacts`). The review shows a line only when its condition holds: it tries the lines
+ * its case allows in order, from the most specific claim to the least, and ends with fallbacks that always hold where
+ * they are reached (`readyLine`). `test/review_lessons.test.ts` and `scripts/review-scan.ts` check every line shown.
+ */
+export const READY_LINES = {
+  // The coach's own tile (`other` is the most efficient): what it traded winning tiles for, as `tradeKind` names it.
+  best: (f: ReadyFacts) => bothReady(f) && f.top.acceptance >= 0.9 * f.other.acceptance,
+  // "The wait after it is worth more": a win pays more by the coach's count and by the rounded points the line shows.
+  coachWorthMore: (f: ReadyFacts) => coachFewer(f) && f.kind === 'value' && paysMore(f, true),
+  // "Neither edge alone would have made up for the extra tiles; together they did": both needed (`tradeKind`), each
+  // edge alone with the speed part falls short (speed + value, which is the difference of the two products and so the
+  // same however the waits are valued, and speed + safety), and the two with the speed part, without the tie-breaks,
+  // keep it ahead.
+  coachSaferWorthMore: (f: ReadyFacts) =>
+    coachSaferValue(f) &&
+    f.parts.speed + f.parts.value <= 0 &&
+    f.parts.speed + f.parts.safety <= 0 &&
+    f.parts.speed + f.parts.value + f.parts.safety > 0,
+  // "One of these edges alone would have made up for the extra tiles", however the waits are valued: speed + value is
+  // positive (the difference of the two products, the same at either wait's value), or safety makes up for the lost
+  // speed with that speed counted at either wait's value (`speedAtEither`, the costlier of the two). Where one edge is
+  // enough at one value only, no line about the edges alone is shown: the choice falls through to coachReadyAhead.
+  coachSaferWorthMoreAlone: (f: ReadyFacts) =>
+    coachSaferValue(f) && f.parts.value > 0 && f.parts.safety > 0 && (f.parts.speed + f.parts.value > 0 || speedAtEither(f) + f.parts.safety > 0),
+  // "Neither edge alone, nor the two together ...; the coach's order for close tiles made up the rest."
+  coachSaferWorthMoreTie: (f: ReadyFacts) =>
+    coachSaferValue(f) &&
+    f.parts.value > 0 &&
+    f.parts.safety > 0 &&
+    f.parts.tieBreak > 0 &&
+    f.parts.speed + f.parts.value + f.parts.safety <= 0 &&
+    f.lead > 0,
+  coachSafer: (f: ReadyFacts) => coachFewer(f) && f.kind === 'safer' && f.other.danger - f.top.danger >= REVIEW_DANGER_GAP,
+  coachClaimable: (f: ReadyFacts) => coachFewer(f) && f.kind === 'claimable' && oftener(f),
+  // "Your chances were about the same either way": the two chances of winning within READY_EVEN of the larger.
+  coachCloseSafer: (f: ReadyFacts) =>
+    coachFewer(f) &&
+    f.kind === 'closeCall' &&
+    closeCallSafer(f.top, f.other) &&
+    f.top.danger < f.other.danger &&
+    Math.abs((f.top.winChance ?? 0) - (f.other.winChance ?? 0)) <= READY_EVEN * Math.max(f.top.winChance ?? 0, f.other.winChance ?? 0),
+  coachClose: (f: ReadyFacts) =>
+    coachFewer(f) &&
+    f.kind === 'closeCall' &&
+    !closeCallSafer(f.top, f.other) &&
+    Math.abs((f.top.winChance ?? 0) - (f.other.winChance ?? 0)) <= READY_EVEN * Math.max(f.top.winChance ?? 0, f.other.winChance ?? 0),
+  coachReadyAhead: (f: ReadyFacts) => coachFewer(f) && f.lead >= 0,
+
+  // The player's tile. "As good as the coach's": about as many winning tiles, not clearly less safe, the coach's lead in
+  // expected points at most READY_EVEN of what its own wait is expected to win, and the value puzzles accept the wait.
+  asGood: (f: ReadyFacts) => asGoodByCount(f) && aboutAsMany(f),
+  // The same with more winning tiles than the coach's (over 105 percent), which the coach turned down by a small margin.
+  asGoodWider: (f: ReadyFacts) => asGoodByCount(f) && f.other.acceptance > 1.05 * f.top.acceptance,
+  // The wider wait, left to the player: the puzzles' count puts it from nine tenths to just under the coach's, and the
+  // coach "judged that worth more": its product is higher.
+  widerWait: (f: ReadyFacts) => widerKept(f) && !f.riskier && accepts(f) && f.puzzleOther < f.puzzleTop && productAhead(f),
+  // At least as big by the puzzles' count. The reason form: the product favours the coach's wait and the wider wait's
+  // chance of winning is up by less than its tiles are ("which grows more slowly than the number of tiles").
+  widerWaitAsMuch: (f: ReadyFacts) =>
+    widerKept(f) && !f.riskier && f.puzzleOther >= f.puzzleTop && productAhead(f) && (f.other.winChance ?? 0) * f.top.acceptance < (f.top.winChance ?? 0) * f.other.acceptance,
+  widerWaitAsMuchAhead: (f: ReadyFacts) => widerKept(f) && !f.riskier && f.puzzleOther >= f.puzzleTop && productAhead(f),
+  widerWaitAsMuchCloseSafer: (f: ReadyFacts) => widerKept(f) && !f.riskier && f.puzzleOther >= f.puzzleTop && closeEven(f) && tipSafer(f),
+  widerWaitAsMuchClose: (f: ReadyFacts) => widerKept(f) && !f.riskier && f.puzzleOther >= f.puzzleTop && closeEven(f) && tipTie(f),
+  // Clearly smaller by the puzzles' count (below nine tenths of the coach's).
+  widerWaitSmaller: (f: ReadyFacts) => widerKept(f) && !f.riskier && !accepts(f),
+  // Also clearly less safe: "it judged the two together worth more than the extra tiles" (both needed, and the speed,
+  // value and safety parts together are positive), or "the bigger win alone" (value needed, and the product is higher).
+  widerWaitLessSafe: (f: ReadyFacts) => widerKept(f) && f.riskier && f.kind === 'saferValue' && f.parts.safety > 0 && f.parts.speed + f.parts.value + f.parts.safety > 0,
+  widerWaitLessSafeTie: (f: ReadyFacts) => widerKept(f) && f.riskier && f.kind === 'saferValue' && f.parts.safety > 0 && f.parts.tieBreak > 0 && f.parts.speed + f.parts.value + f.parts.safety <= 0 && f.lead > 0,
+  widerWaitLessSafeValue: (f: ReadyFacts) => widerKept(f) && f.riskier && f.kind === 'value' && productAhead(f),
+  // The wait worth more, left to the player: "counting how often each tile comes, it judged the wider wait worth more":
+  // the count of tiles weighted by how often each comes, times what a win pays, and the product both favour the coach's.
+  valueWait: (f: ReadyFacts) => valueKept(f) && !f.riskier && accepts(f) && f.puzzleOther < f.puzzleTop && f.freqTop > f.freqOther && productAhead(f),
+  valueWaitAsMuch: (f: ReadyFacts) => valueKept(f) && !f.riskier && f.puzzleOther >= f.puzzleTop && f.freqTop > f.freqOther && productAhead(f),
+  // About as many winning tiles but a smaller win, which the puzzles' count rejects; Often when the coach's tiles also
+  // come more often.
+  smallerWaitOften: (f: ReadyFacts) => smallerKept(f) && !f.riskier && !accepts(f) && oftener(f),
+  smallerWait: (f: ReadyFacts) => smallerKept(f) && !f.riskier && !accepts(f),
+  // The fallbacks.
+  readyFaster: (f: ReadyFacts) => bothReady(f) && oftener(f) && productAhead(f),
+  readyCountAhead: (f: ReadyFacts) => bothReady(f) && productAhead(f),
+  readyCloseSafer: (f: ReadyFacts) => bothReady(f) && closeEven(f) && tipSafer(f),
+  readyClose: (f: ReadyFacts) => bothReady(f) && closeEven(f) && tipTie(f),
+  // "The two together tipped it": the slight safety edge and the tie-breaks each fall short alone, and the coach leads.
+  readyCloseBoth: (f: ReadyFacts) =>
+    bothReady(f) &&
+    closeEven(f) &&
+    slightlySafer(f) &&
+    f.parts.tieBreak > 0 &&
+    f.parts.speed + f.parts.value + f.parts.safety <= 0 &&
+    f.parts.speed + f.parts.value + f.parts.tieBreak <= 0 &&
+    f.lead > 0,
+  readyAhead: (f: ReadyFacts) => bothReady(f) && f.lead >= 0,
+  // Lines that state a fact, not a reason: the coach's tile is clearly safer, or keeps more winning tiles.
+  lessSafe: (f: ReadyFacts) => bothReady(f) && f.riskier && f.looked,
+  lessSafeQuiet: (f: ReadyFacts) => bothReady(f) && f.riskier && !f.looked,
+  lessAcceptance: (f: ReadyFacts) => bothReady(f) && f.other.acceptance < f.top.acceptance,
+} satisfies Record<string, (f: ReadyFacts) => boolean>;
+
+export type ReadyLine = keyof typeof READY_LINES;
+
+/** Whether the review line `key` (with or without its `review.discard.` prefix) is true of `f`; false for any other key. */
+export function readyReasonHolds(key: string, f: ReadyFacts): boolean {
+  const line = key.replace(/^review\.discard\./, '') as ReadyLine;
+  return Object.prototype.hasOwnProperty.call(READY_LINES, line) && READY_LINES[line](f);
+}
+
+/** The fallbacks, in order; `readyAhead` always holds between two ready discards, the coach's first. */
+const FALLBACKS: readonly ReadyLine[] = ['readyFaster', 'readyCountAhead', 'readyCloseSafer', 'readyClose', 'readyCloseBoth', 'readyAhead'];
+
+/** The first of `lines` that holds of `f` (the last, a fallback, always does where it is reached). */
+function firstHolding(lines: readonly ReadyLine[], f: ReadyFacts): ReadyLine {
+  return lines.find((l) => READY_LINES[l](f)) ?? lines[lines.length - 1];
+}
+
+/**
+ * The grade and line for the player's ready discard `f.other` against the coach's ready `f.top`, another tile. The
+ * case sets the grade, as before the lines were checked: a wider wait where the coach's tile won on the wait's value
+ * (`worthMore`) is good when the player's tile is clearly less safe or the puzzles' count rejects it, and the player's
+ * call otherwise; a clearly less safe tile is good (inaccuracy below seven tenths of the coach's winning tiles); the wait
+ * worth more, which the puzzles' count accepts, is the player's call, or best when it is also "as good as" the coach's;
+ * about as many tiles but a smaller win the puzzles' count rejects is good; another tile with at least 95 percent of
+ * the coach's winning tiles is best when it is "as good as" the coach's and good otherwise; any other is good, or an
+ * inaccuracy below seven tenths. The line is the first in the case's list whose condition holds (`READY_LINES`).
+ */
+function readyLine(f: ReadyFacts): { grade: MoveGrade; line: ReadyLine } {
+  const accRatio = f.top.acceptance > 0 ? f.other.acceptance / f.top.acceptance : 1;
+  const lessGrade: MoveGrade = accRatio >= 0.7 ? 'good' : 'inaccuracy';
+  const unsafe: ReadyLine = f.looked ? 'lessSafe' : 'lessSafeQuiet';
+  if (worthMore(f.top, f.other)) {
+    if (f.riskier) return { grade: 'good', line: firstHolding(['widerWaitLessSafe', 'widerWaitLessSafeTie', 'widerWaitLessSafeValue', unsafe], f) };
+    if (!accepts(f)) return { grade: 'good', line: firstHolding(['widerWaitSmaller', ...FALLBACKS], f) };
+    if (f.puzzleOther < f.puzzleTop) return { grade: 'choice', line: firstHolding(['widerWait', ...FALLBACKS], f) };
+    return { grade: 'choice', line: firstHolding(['widerWaitAsMuch', 'widerWaitAsMuchAhead', 'widerWaitAsMuchCloseSafer', 'widerWaitAsMuchClose', ...FALLBACKS], f) };
+  }
+  if (f.riskier) return { grade: lessGrade, line: unsafe };
+  const nearly = accRatio >= 0.95;
+  if (valueKept(f) && accepts(f)) {
+    if (nearly && READY_LINES.asGood(f)) return { grade: 'best', line: 'asGood' };
+    return { grade: 'choice', line: firstHolding([f.puzzleOther >= f.puzzleTop ? 'valueWaitAsMuch' : 'valueWait', ...FALLBACKS], f) };
+  }
+  if (smallerKept(f) && !accepts(f)) return { grade: 'good', line: firstHolding(['smallerWaitOften', 'smallerWait'], f) };
+  if (nearly) {
+    if (READY_LINES.asGood(f)) return { grade: 'best', line: 'asGood' };
+    if (READY_LINES.asGoodWider(f)) return { grade: 'best', line: 'asGoodWider' };
+    return { grade: 'good', line: firstHolding(FALLBACKS, f) };
+  }
+  return { grade: lessGrade, line: 'lessAcceptance' };
+}
+
+/** The line for the coach's own ready tile `f.top` against the most efficient `f.other`, when it is not the efficient one. */
+function coachReadyLine(f: ReadyFacts): ReadyLine {
+  return firstHolding(['coachWorthMore', 'coachSaferWorthMore', 'coachSaferWorthMoreAlone', 'coachSaferWorthMoreTie', 'coachSafer', 'coachClaimable', 'coachCloseSafer', 'coachClose', 'coachReadyAhead'], f);
+}
+
+/** The lines that name both waits and what each pays (`worthParams`). */
+const WAIT_LINES: ReadonlySet<string> = new Set(
+  (Object.keys(READY_LINES) as ReadyLine[]).filter((l) => !['best', 'asGood', 'asGoodWider', 'lessSafe', 'lessSafeQuiet', 'lessAcceptance', 'coachSafer', 'coachClaimable', 'coachCloseSafer', 'coachClose'].includes(l)),
+);
 
 /** The lowest chance of dealing in among `ranked`. */
 const safestDanger = (ranked: readonly DiscardAdvice[]): number => Math.min(...ranked.map((o) => o.danger));
@@ -397,14 +813,23 @@ function gradeMove(s: GameState, seat: number, actual: Action, n: number): Revie
     // The player's tile is likelier to deal in than the coach's by a gap that matters.
     const riskier = mine.danger - top.danger >= REVIEW_DANGER_GAP;
     const lesson = mine.kind === top.kind ? null : lessonDiscard(s, seat, mine, top, ranked);
+    // Two other discards that both leave the hand ready: the grade and line come from `readyLine`, which shows a line
+    // only when what it says is true of the coach's numbers (`READY_LINES`).
+    const ready = mine.kind !== top.kind && distanceOf(mine) === 0 && distanceOf(top) === 0 ? readyLine(readyFacts(s, seat, top, mine)) : null;
     let grade: MoveGrade;
-    if (mine.kind === top.kind || (dDist === 0 && accRatio >= 0.95 && !riskier)) grade = 'best';
+    if (mine.kind === top.kind) grade = 'best';
+    else if (ready) grade = ready.grade;
+    // As close to ready, within 5 percent of the coach's improving tiles and not clearly less safe: as good as the coach's.
+    else if (dDist === 0 && accRatio >= 0.95 && !riskier) grade = 'best';
     else if (lesson) grade = 'choice';
     else if (dDist === 0 && accRatio >= 0.7) grade = 'good';
     else if (dDist === 0) grade = 'inaccuracy';
     else if (dDist === 1) grade = 'mistake';
     else grade = 'blunder';
     const eff = mostEfficient(ranked);
+    // The coach's own ready tile, when it is not the efficient one: what it traded winning tiles for (`READY_LINES`).
+    const coachOwn = mine.kind === top.kind && !(efficientDiscard(mine, ranked) && !worthMore(mine, eff));
+    const coachLine = coachOwn && distanceOf(mine) === 0 ? coachReadyLine(readyFacts(s, seat, mine, eff)) : null;
     const safest = safestOf(ranked);
     const suit = flushSuitInReach(s, seat);
     const suitCode = (['m', 'p', 's'] as Suit[])[Math.max(0, suit)];
@@ -413,8 +838,13 @@ function gradeMove(s: GameState, seat: number, actual: Action, n: number): Revie
       best: kindInfo(top.kind).code,
       actualName: kindInfo(mine.kind).nameZh,
       bestName: kindInfo(top.kind).nameZh,
+      actualEn: describeKind(mine.kind),
+      bestEn: describeKind(top.kind),
+      ...(ready && WAIT_LINES.has(ready.line) ? { ...worthParams(s, seat, mine, top), more: Math.abs(mine.acceptance - top.acceptance) } : {}),
+      ...(coachLine && WAIT_LINES.has(coachLine) ? worthParams(s, seat, mine, eff) : {}),
       eff: kindInfo(eff.kind).code,
       effName: kindInfo(eff.kind).nameZh,
+      effEn: describeKind(eff.kind),
       shantenActual: mine.shanten,
       shantenBest: top.shanten,
       acceptanceActual: mine.acceptance,
@@ -431,8 +861,10 @@ function gradeMove(s: GameState, seat: number, actual: Action, n: number): Revie
     // A step back where the lesson's fold applies in all but safety: say why it is not one.
     const foldMiss = !lesson && dDist > 0 && distanceOf(top) >= 2 && looked;
     let key: ReviewReasonKey;
-    if (grade === 'best' && mine.kind !== top.kind) key = 'review.discard.asGood';
-    else if (grade === 'best' && efficientDiscard(mine, ranked)) key = 'review.discard.best';
+    if (ready) key = `review.discard.${ready.line}`;
+    else if (grade === 'best' && mine.kind !== top.kind) key = 'review.discard.asGood';
+    else if (grade === 'best' && !coachOwn) key = 'review.discard.best';
+    else if (coachLine) key = `review.discard.${coachLine}`;
     else if (grade === 'best') {
       // The coach's own tile, which traded improving tiles: say for what, as its hint did.
       const kind = tradeKind(mine, eff);
@@ -441,9 +873,13 @@ function gradeMove(s: GameState, seat: number, actual: Action, n: number): Revie
           ? 'review.discard.coachSafer'
           : kind === 'claimable'
             ? 'review.discard.coachClaimable'
-            : closeCallSafer(mine, eff)
-              ? 'review.discard.coachCloseSafer'
-              : 'review.discard.coachClose';
+            : kind === 'value'
+              ? 'review.discard.coachWorthMore'
+              : kind === 'saferValue'
+                ? 'review.discard.coachSaferWorthMore'
+                : closeCallSafer(mine, eff)
+                ? 'review.discard.coachCloseSafer'
+                : 'review.discard.coachClose';
     } else if (lesson) key = `review.discard.${lesson}`;
     else if (dDist === 0 && riskier) key = looked ? 'review.discard.lessSafe' : 'review.discard.lessSafeQuiet';
     else if (dDist === 0) key = 'review.discard.lessAcceptance';

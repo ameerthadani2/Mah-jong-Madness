@@ -100,13 +100,13 @@ describe('the coach bar (phones)', () => {
 describe("the coach's sheet", () => {
   it('holds everything the coach says, and closes from its own button (the scrim is no control)', async () => {
     const onClose = jest.fn();
-    const ready = hint({ statusKey: 'hint.status.readyAfterDiscard', discardReasonKey: 'hint.discard.ready', discardReasonParams: { ...NORTH, waits: '三萬×2, 六萬×3' }, waits: [{ kind: 2, remaining: 2 }, { kind: 5, remaining: 3 }] });
+    const ready = hint({ statusKey: 'hint.status.readyAfterDiscard', discardReasonKey: 'hint.discard.ready', discardReasonParams: { ...NORTH, waits: '3 Character ×2, 6 Character ×3', waitsZh: '三萬×2、六萬×3' }, waits: [{ kind: 2, remaining: 2 }, { kind: 5, remaining: 3 }] });
     await render(<CoachSheet hint={ready} visible onClose={onClose} />);
     const sheet = screen.getByTestId('coach-sheet');
     expect(sheet.props.role).toBe('dialog');
     expect(sheet.props['aria-label']).toBe("The coach's advice");
     expect(within(sheet).getByText('Ready (聽牌) after this discard.')).toBeOnTheScreen();
-    expect(within(sheet).getByTestId('coach-advice')).toHaveTextContent('Discard 北 (North) to be ready, waiting on 三萬×2, 六萬×3.');
+    expect(within(sheet).getByTestId('coach-advice')).toHaveTextContent('Discard 北 (North) to be ready, waiting on 3 Character ×2, 6 Character ×3.');
     // The waits, each with what is left of it.
     expect(within(sheet).getByText('×2')).toBeOnTheScreen();
     expect(within(sheet).getByText('×3')).toBeOnTheScreen();
@@ -115,6 +115,38 @@ describe("the coach's sheet", () => {
     expect(scrim.props.accessibilityRole).toBeUndefined();
     await fireEvent.press(within(sheet).getByRole('button', { name: 'Close the advice' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a line about two ready waits with each wait’s tiles and 台, in both languages', async () => {
+    // The coach's line at step 61 of hand ccrv-5, seat 0 (packages/engine/test/review_lessons.test.ts pins it).
+    const discardReasonParams = {
+      tile: '1s',
+      tileName: '一條 (1 Bamboo)',
+      tileZh: '一條',
+      other: '2s',
+      otherName: '二條 (2 Bamboo)',
+      otherZh: '二條',
+      more: 1,
+      waits: '3 Bamboo ×3 (3 台 on a discard, 4 台 self-drawn)',
+      waitsZh: '三條×3（3 台，自摸 4 台）',
+      points: 268,
+      otherWaits: '1 Bamboo ×2 (2 台 on a discard, 3 台 self-drawn), 5 Bamboo ×2 (2 台 on a discard, 3 台 self-drawn)',
+      otherWaitsZh: '一條×2（2 台，自摸 3 台）、五條×2（2 台，自摸 3 台）',
+      otherPoints: 209,
+    };
+    const ready = hint({ statusKey: 'hint.status.readyAfterDiscard', discardReasonKey: 'hint.discard.saferWorthMoreReady', discardReasonParams });
+    const english = await render(<CoachSheet hint={ready} visible onClose={() => undefined} />);
+    expect(screen.getByTestId('coach-advice')).toHaveTextContent(
+      'Discard 一條 (1 Bamboo): you keep fewer winning tiles, but it is less likely to give another player a win, and a win is worth more. Waiting on 3 Bamboo ×3 (3 台 on a discard, 4 台 self-drawn), a win pays about 268 points on average; throwing 二條 (2 Bamboo) would wait on 1 Bamboo ×2 (2 台 on a discard, 3 台 self-drawn), 5 Bamboo ×2 (2 台 on a discard, 3 台 self-drawn): 1 more, but about 209 a win.',
+      { exact: false },
+    );
+    await english.unmount();
+    setLocalePreference('zh-TW');
+    await render(<CoachSheet hint={ready} visible onClose={() => undefined} />);
+    expect(screen.getByTestId('coach-advice')).toHaveTextContent(
+      '打 一條：聽的張數比較少，但這張比較不會讓別人胡，胡了也比較大。聽 三條×3（3 台，自摸 4 台），胡了平均約 268 分；打 二條 會聽 一條×2（2 台，自摸 3 台）、五條×2（2 台，自摸 3 台），多 1 張，但平均約 209 分。',
+      { exact: false },
+    );
   });
 
   it('shows nothing without a hint (the coach turned off, or the table gone)', async () => {

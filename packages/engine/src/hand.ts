@@ -172,12 +172,16 @@ function completesSets(c: Counts, from: number): boolean {
  * live waits are reported. Without it the result is the pure shape answer.
  *
  * `ligu` (the table plays 嚦咕嚦咕) adds the kinds that would complete seven pairs and a triplet.
+ *
+ * Only `relevantKinds` are tried: a winning tile always joins tiles already held, in its pair, a pong or a chow (or,
+ * for 嚦咕嚦咕, a pair or the triplet), so a kind with no held tile of its own suit within two ranks of it (an honour
+ * not held) never completes the hand. The answer is the same as trying all 34 kinds (test/hand.test.ts checks it).
  */
 export function waits(counts: Counts, setsNeeded: number, blocked?: Counts, ligu = false): Kind[] {
   if (totalCount(counts) !== setsNeeded * 3 + 1) return [];
   const out: Kind[] = [];
   const c = counts.slice();
-  for (let k = 0; k < NUM_PLAY_KINDS; k++) {
+  for (const k of relevantKinds(counts)) {
     if (c[k] + (blocked?.[k] ?? 0) >= 4) continue;
     c[k]++;
     if (isWinningHand(c, setsNeeded, ligu)) out.push(k);

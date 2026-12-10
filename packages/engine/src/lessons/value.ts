@@ -92,8 +92,8 @@ export const VALUE_LESSONS: Lesson[] = [
       {
         title: 'When to commit',
         titleZh: '什麼時候做一色',
-        body: 'Count the tiles of your longest suit. With eleven or more, and no exposed set that already rules the flush out, it is worth throwing the other suits first when that costs you no step towards ready. With fewer, a flush usually costs more speed than it pays. This is your judgement: the coach plays for speed and safety and does not weigh 台 against speed, so it will not steer towards a flush, and the review marks a flush throw like this as your call.',
-        bodyZh: '數一數你最多的那種花色有幾張。有十一張以上，而且亮出的牌沒有破壞一色時，只要不會讓你離聽牌更遠，就值得先打其他花色。張數不夠的話，做一色通常犧牲的速度比換來的台還多。這要靠你自己判斷：教練只求快和安全，不拿台數跟速度比，所以不會刻意做一色；覆盤會把這樣的打法標成「由你判斷」。',
+        body: 'Count the tiles of your longest suit. With eleven or more, and no exposed set that already rules the flush out, it is worth throwing the other suits first when that costs you no step towards ready. With fewer, a flush usually costs more speed than it pays. This is your judgement: until its hand is ready the coach plays for speed and safety and does not go for patterns, so it will not steer towards a flush, and as long as no discard would leave you ready, the review marks a flush throw like this as your call. Only once a discard leaves it ready does it compare what each wait is worth, and from then on the review judges your waits the same way.',
+        bodyZh: '數一數你最多的那種花色有幾張。有十一張以上，而且亮出的牌沒有破壞一色時，只要不會讓你離聽牌更遠，就值得先打其他花色。張數不夠的話，做一色通常犧牲的速度比換來的台還多。這要靠你自己判斷：聽牌之前，教練只求快和安全，不刻意做牌型，所以不會往一色走；只要還沒有哪張牌打了就能聽牌，覆盤會把這樣的打法標成「由你判斷」。要等打一張就能聽牌時，它才會比較每種聽法值多少；從那時起，覆盤也用同樣的方式評你的聽法。',
         hand: '123m 456m 789m 235m EE CC 7p',
       },
       {
@@ -233,8 +233,8 @@ export const VALUE_LESSONS: Lesson[] = [
       {
         title: 'Keep value pairs, throw the rest',
         titleZh: '留有台的對子',
-        body: 'A pair of your winds or of a dragon can become a 1-台 pong, so it is worth keeping when it costs no speed, and lone honours that score nothing for you go first. An honour nobody needs is the easiest early discard; a value honour is worth holding a little longer. The coach does not weigh 台 against speed: it keeps an honour pair when any player’s discard is likely to complete it, and only prefers a value honour over a guest wind when the choice is otherwise even.',
-        bodyZh: '自己門風、圈風或三元牌的對子，可能碰成 1 台的刻子，不影響速度時值得留；對你沒台的孤張字牌就先打。沒人要的字牌最適合早點打掉，有台的字牌可以多留一陣子。教練不拿台數跟速度比：它留字牌對子，是因為別人打出來就能碰；只有在其他條件一樣時，它才會先留有台的字牌、先打客風。',
+        body: 'A pair of your winds or of a dragon can become a 1-台 pong, so it is worth keeping when it costs no speed, and lone honours that score nothing for you go first. An honour nobody needs is the easiest early discard; a value honour is worth holding a little longer. Before its hand is ready, the coach does not weigh 台 against speed: it keeps an honour pair when any player’s discard is likely to complete it, and only prefers a value honour over a guest wind when the choice is otherwise even.',
+        bodyZh: '自己門風、圈風或三元牌的對子，可能碰成 1 台的刻子，不影響速度時值得留；對你沒台的孤張字牌就先打。沒人要的字牌最適合早點打掉，有台的字牌可以多留一陣子。聽牌之前，教練不拿台數跟速度比：它留字牌對子，是因為別人打出來就能碰；只有在其他條件一樣時，它才會先留有台的字牌、先打客風。',
         hand: 'CC 99s 123m 456m 345s 678s N',
       },
       {
@@ -388,8 +388,8 @@ export const VALUE_LESSONS: Lesson[] = [
       {
         title: 'When the single wait is right',
         titleZh: '什麼時候該聽單張',
-        body: 'Count live tiles, not shapes. A two-sided wait whose tiles already sit in the discards and exposed melds can have fewer left than a 單騎 on a fresh tile, and then the single wait is faster as well as worth 獨聽. The coach counts winning tiles one step further, by how likely other players are to throw them: honours and terminals are thrown most, so a wait on one of them can beat a wait with a few more unseen tiles. It also weighs how safe each discard is.',
-        bodyZh: '要數還沒出現的牌，不是只看牌型。兩面聽的牌如果大多已經被打出來或在別人亮出的牌裡，剩下的可能比單騎一張還沒出現的牌更少，這時聽單張不但比較快，還多獨聽 1 台。教練算胡牌張還多想一步：看別人有多可能打出來。字牌和么九牌最常被打出來，所以聽這種牌，有時勝過多聽幾張的聽法。它也會考慮每張牌打出去安不安全。',
+        body: 'Count live tiles, not shapes. A two-sided wait whose tiles already sit in the discards and exposed melds can have fewer left than a 單騎 on a fresh tile, and then the single wait is faster as well as worth 獨聽. The coach counts winning tiles one step further, by how likely other players are to throw them: honours and terminals are thrown most, so a wait on one of them can beat a wait with a few more unseen tiles. It also weighs what each wait is worth: it scores every winning tile as the table would, won on a discard and self-drawn, so a wait with fewer tiles can win its choice when each win pays more, and its hint then names both waits with their 台. And it weighs how safe each discard is. A wider wait against a bigger one is also your call when the two are close: by the count of the Keep the 台 puzzles (tiles left times what a win pays), the wait you keep must be worth at least nine tenths of the coach’s. Then, whichever of the two you keep, the hand review says so and does not count it a mistake. When your wait is clearly worth less by that count, or your tile is also less safe, the review says what the coach’s tile gained.',
+        bodyZh: '要數還沒出現的牌，不是只看牌型。兩面聽的牌如果大多已經被打出來或在別人亮出的牌裡，剩下的可能比單騎一張還沒出現的牌更少，這時聽單張不但比較快，還多獨聽 1 台。教練算胡牌張還多想一步：看別人有多可能打出來。字牌和么九牌最常被打出來，所以聽這種牌，有時勝過多聽幾張的聽法。它也會算每種聽法值多少：每張胡牌張都照牌桌的算法計台，胡別人打的和自摸都算，所以胡了比較大時，張數少的聽法也可能被選上，這時提示會把兩種聽法和台數都列出來。它也會考慮每張牌打出去安不安全。聽得寬還是聽得大，兩者接近時也由你判斷：照「保住台數」題目的算法（剩下的張數乘上胡了能拿的分數），你留的聽法至少要有教練那種的九成。這時不管你留哪一種，覆盤都會說明，不算失誤。照這個算法明顯比較差，或你打的牌也比較危險時，覆盤會說明教練那張牌多得到了什麼。',
         hand: '123m 456m 789p 234s 55s 79s',
       },
       {

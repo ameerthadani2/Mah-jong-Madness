@@ -42,14 +42,14 @@ const COVERED: Record<string, string> = {
   'efficiency | summary': 'shows distance and improving tiles',
   'efficiency | Shanten': 'shows distance and improving tiles',
   'defence | Folding when behind': 'never gives up a step',
-  'basics-seat | Your value honours': 'does not weigh 台 against speed',
+  'basics-seat | Your value honours': 'does not weigh 台 against speed before it is ready',
   'eff-acceptance | summary': 'shows distance and improving tiles',
   'eff-acceptance | What counts as 進張': 'shows distance and improving tiles',
   'eff-acceptance | Take away what you can see': 'counts everything visible',
-  'eff-acceptance | Reading the coach': 'counts tiles by how they can arrive',
+  'eff-acceptance | Reading the coach': 'once ready, weighs what each wait is worth',
   'eff-acceptance | Hidden waits': 'gives every quiz answer, or the step says why not',
-  'eff-pairs | Too many pairs': 'does not weigh 台 against speed',
-  'eff-early | Which honour first': 'does not weigh 台 against speed',
+  'eff-pairs | Too many pairs': 'does not weigh 台 against speed before it is ready',
+  'eff-early | Which honour first': 'does not weigh 台 against speed before it is ready',
   'eff-early | Throw them while they are cheap': 'rates tiles as the safety ladder says',
   'call-chi | Is it worth it?': 'calls only to get closer, then stays concealed',
   'call-pong | A 碰 that only swaps (quiz)': 'calls only to get closer, then stays concealed',
@@ -63,8 +63,8 @@ const COVERED: Record<string, string> = {
   'call-concealed | Once you are open': 'calls only to get closer, then stays concealed',
   'value-concealed | When the call is still right': 'calls only to get closer, then stays concealed',
   'value-flush | When to commit': 'does not steer towards a flush',
-  'value-honours | Keep value pairs, throw the rest': 'does not weigh 台 against speed',
-  'value-waits | When the single wait is right': 'counts tiles by how they can arrive',
+  'value-honours | Keep value pairs, throw the rest': 'does not weigh 台 against speed before it is ready',
+  'value-waits | When the single wait is right': 'once ready, weighs what each wait is worth',
   'def-discards | Fresh information': 'rates tiles as the safety ladder says',
   'def-discards | What the coach assumes': 'rates tiles as the safety ladder says',
   'def-discards | Practice: a nearly dead honour (quiz)': 'rates tiles as the safety ladder says',
@@ -190,7 +190,25 @@ describe('the coach as the lessons describe it', () => {
     expect(single).toBeGreaterThan(effectiveAcceptance(countsFromKinds([]), true, [k5, kindFromCode('6p')], withCopies(k5, 1).map((c, i) => (i === kindFromCode('6p') ? 4 : c))));
   });
 
-  it('does not weigh 台 against speed: a value-honour pair and a guest-wind pair rank alike on speed and win chance, and 台 enters only the tie-breaks of an honour discard', () => {
+  it('once ready, weighs what each wait is worth: it keeps fewer winning tiles when each win pays more, its hint names both waits with their 台, and the review leaves either choice to the player', () => {
+    // Seat 0 sits West (seat 2 deals): 7s leaves 8s or 東 for 碰碰胡 and concealed pongs, 8s leaves 6s or 9s.
+    const s = { ...setup({}, ['666m 777m 111p 7777s 88s EE', '', '', ''], 40), dealerSeat: 2 };
+    const ranked = rankDiscards(s, 0, 'pro');
+    const kept = ranked[0];
+    const wider = ranked.find((o) => code(o.kind) === '8s')!;
+    expect(code(kept.kind)).toBe('7s');
+    expect([kept.shanten, wider.shanten]).toEqual([0, 0]);
+    expect(kept.acceptance).toBeLessThan(wider.acceptance);
+    expect(kept.winValue!).toBeGreaterThan(wider.winValue!);
+    const h = hintFor(s, 0);
+    expect(h.discardReasonKey).toBe('hint.discard.worthMoreReady');
+    expect(h.discardReason).toMatch(/8 Bamboo ×2 \(10 台 on a discard, 15 台 self-drawn\), East Wind ×2 \(11 台 on a discard, 16 台 self-drawn\).*6 Bamboo ×4 \(6 台 on a discard, 8 台 self-drawn\), 9 Bamboo ×4 \(6 台 on a discard, 8 台 self-drawn\)/);
+    expect(reviewDecision(s, 0, { type: 'discard', tile: s.players[0].hand.find((t) => code(kindOf(t)) === '8s')! })!.grade).toBe('choice');
+    // Honours and terminals are thrown most, so it also counts a wait by how often its tiles come.
+    expect(claimRate(kindFromCode('E'))).toBeGreaterThan(claimRate(kindFromCode('6s')));
+  });
+
+  it('does not weigh 台 against speed before it is ready: a value-honour pair and a guest-wind pair rank alike on speed and win chance, and 台 enters only the tie-breaks of an honour discard', () => {
     // Seat 0 is East in the East round: 中 scores for it, 北 does not.
     const withValue = setup({}, ['123m 456m 789p 23s 57s CC 9p 1s', '', '', ''], 30);
     const withGuest = setup({}, ['123m 456m 789p 23s 57s NN 9p 1s', '', '', ''], 30);
@@ -416,10 +434,9 @@ describe('the coach as the lessons describe it', () => {
   it('gives every quiz answer with much of the wall left, or the step says why not', () => {
     // Every quiz that asks for a discard from 17 tiles, with 40 draws left and nothing else in sight. Where the
     // coach throws another tile, the step must say so (`EXPLAINED`), and the answer must be the coach's late in the hand.
-    const EXPLAINED: Record<string, string> = {
-      // The coach keeps the 9s 單騎 with much of the wall left, since a terminal is thrown more often; the step says so.
-      'eff-acceptance | Hidden waits': '3m',
-    };
+    // None today: since the coach values each ready wait by what its wins pay, it throws every quiz answer (it kept the
+    // 9s 單騎 of "Hidden waits" before, counting a terminal's copies for more).
+    const EXPLAINED: Record<string, string> = {};
     let checked = 0;
     for (const l of LESSONS) {
       for (const st of l.steps) {

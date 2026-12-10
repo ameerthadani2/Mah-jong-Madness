@@ -8,11 +8,12 @@
  * it, so the app can show the advice in the player's language. Each English
  * text field is exactly the English template filled with those params.
  */
-import { coachAction, COACH_SKILL, currentShanten, followsLigu, rankDiscards, readTableForPro, shantenAfterClaim, unseenCounts, valueKinds, type DiscardAdvice } from './bot';
+import { coachAction, COACH_SKILL, currentShanten, followsLigu, rankDiscards, readySeat, readTableForPro, shantenAfterClaim, unseenCounts, valueKinds, type DiscardAdvice } from './bot';
+import { readyWaits, type ReadyWait } from './botEv';
 import { countsFromKinds, TOTAL_SETS, waits } from './hand';
 import { type Action, type GameState, drawsLeft, legalActions, buildWinContext, sameAction, waitsFor } from './game';
 import { playsLigu } from './rules';
-import { scoreWin, type ScoreResult } from './scoring';
+import { cappedTai, scoreWin, type ScoreResult } from './scoring';
 import { kindInfo, kindOf, type Kind, type TileId } from './tiles';
 
 /** Values for a reason template's %{name} placeholders: tile codes, tile names and numbers. */
@@ -55,6 +56,9 @@ function withConcealedVariant<K extends string>(key: K, en: string, zh: string):
 
 const MORE_TILES_EN = ' Throwing %{otherName} instead would keep more tiles that improve your hand (%{more} more).';
 const MORE_TILES_ZH = '打 %{otherZh} 會多 %{more} 張進張。';
+/** How a line that lists waits with their 台 reads them (`waitWorth`). */
+const WAIT_NOTE_EN = ' (Each tile shows the 台 the table scores for a win on it, on another player’s discard and self-drawn; the points average the two, paid as the table pays.)';
+const WAIT_NOTE_ZH = '（每張牌列出胡別人打出的台數和自摸的台數；分數是兩種胡法照牌桌付法算出的平均。）';
 const MORE_WAITS_EN = ' Throwing %{otherName} instead would leave you more winning tiles (%{more} more).';
 const MORE_WAITS_ZH = '打 %{otherZh} 會多聽 %{more} 張。';
 
@@ -94,7 +98,7 @@ export const HINT_REASON_KEYS = {
   'hint.discard.isolated': { en: 'Discard %{tileName}; it does not fit any set you are building.', 'zh-TW': '打 %{tileZh}：它跟你正在湊的牌都搭不上。' },
   'hint.discard.efficiency': {
     en: 'Discard %{tileName}. %{kinds} kinds (%{accepts}) then improve your hand — %{copies} copies still unseen.',
-    'zh-TW': '打 %{tileZh}。之後有 %{kinds} 種牌（%{accepts}）能改善手牌，還有 %{copies} 張沒出現。',
+    'zh-TW': '打 %{tileZh}。之後有 %{kinds} 種牌（%{acceptsZh}）能改善手牌，還有 %{copies} 張沒出現。',
   },
 
   // The coach's tile keeps fewer improving tiles than the most efficient one, `otherName`, which keeps `more` more:
@@ -129,6 +133,21 @@ export const HINT_REASON_KEYS = {
     'zh-TW': '打 %{tileZh}：把別人打出、可以讓你胡的牌也算進去，兩種聽法的機會差不多；兩張牌這麼接近時，教練先打這張。' + MORE_WAITS_ZH,
   },
 
+  // Both discards leave the hand ready, and the coach's wait keeps fewer winning tiles but pays more: what a win on
+  // each wait is worth decided (`tradeKind` 'value'). `waits` lists each live winning tile with its copies left and
+  // the 台 the table would score for a win on it, on another player's discard and self-drawn (`waitWorth`); `points`
+  // is what a win collects on average, both ways counted and paid as the table pays (`readyWaits`). The same for the
+  // other tile's wait. The Safer form when the safety edge was needed too (`tradeKind` 'saferValue'): it names both
+  // edges and ends on what is true of every such choice, that the coach's whole count puts this tile first. How much
+  // each edge did alone or together is the review's to say (`READY_LINES` in review.ts), which checks it.
+  'hint.discard.worthMoreReady': {
+    en: 'Discard %{tileName}: you keep fewer winning tiles, but a win is worth more. Waiting on %{waits}, a win pays about %{points} points on average; throwing %{otherName} would wait on %{otherWaits}: %{more} more, but about %{otherPoints} a win. Once you are ready, the coach weighs what each win pays as well as how many tiles are left.' + WAIT_NOTE_EN,
+    'zh-TW': '打 %{tileZh}：聽的張數比較少，但胡了比較大。聽 %{waitsZh}，胡了平均約 %{points} 分；打 %{otherZh} 會聽 %{otherWaitsZh}，多 %{more} 張，但平均約 %{otherPoints} 分。聽牌之後，教練除了算還剩幾張，也算胡了能拿多少。' + WAIT_NOTE_ZH,
+  },
+  'hint.discard.saferWorthMoreReady': {
+    en: 'Discard %{tileName}: you keep fewer winning tiles, but it is less likely to give another player a win, and a win is worth more. Waiting on %{waits}, a win pays about %{points} points on average; throwing %{otherName} would wait on %{otherWaits}: %{more} more, but about %{otherPoints} a win. Counting the chance of winning, what a win pays, the chance of dealing in, and which tile it lets go first when two are close, the coach’s count puts this tile first.' + WAIT_NOTE_EN,
+    'zh-TW': '打 %{tileZh}：聽的張數比較少，但這張比較不會讓別人胡，胡了也比較大。聽 %{waitsZh}，胡了平均約 %{points} 分；打 %{otherZh} 會聽 %{otherWaitsZh}，多 %{more} 張，但平均約 %{otherPoints} 分。把胡牌的機會、胡了能拿的分數、放槍的機會，以及兩張牌接近時先打哪張，都算進去，教練算出來是打這張最好。' + WAIT_NOTE_ZH,
+  },
   'hint.discard.closeCallSafer': {
     en: 'Discard %{tileName}: counting the tiles other players’ discards can bring, your chances are about the same either way, and this one is slightly less likely to give another player a win.' + MORE_TILES_EN,
     'zh-TW': '打 %{tileZh}：把別人打出、可以吃碰的牌也算進去，兩種打法的機會差不多，而這張稍微比較不會讓別人胡。' + MORE_TILES_ZH,
@@ -146,13 +165,14 @@ export const HINT_REASON_KEYS = {
 
   'hint.discard.efficiencyLigu': {
     en: 'Discard %{tileName}: 嚦咕嚦咕 (seven pairs and a triplet) is your nearest hand. %{kinds} kinds (%{accepts}) then bring it closer — %{copies} copies still unseen.',
-    'zh-TW': '打 %{tileZh}：嚦咕嚦咕（七對加一刻）是你最接近的牌型。之後有 %{kinds} 種牌（%{accepts}）能讓它更接近聽牌，還有 %{copies} 張沒出現。',
+    'zh-TW': '打 %{tileZh}：嚦咕嚦咕（七對加一刻）是你最接近的牌型。之後有 %{kinds} 種牌（%{acceptsZh}）能讓它更接近聽牌，還有 %{copies} 張沒出現。',
   },
   'hint.label.kongSelf': { en: 'Kong %{tileName}', 'zh-TW': '槓 %{tileZh}' },
   'hint.label.hu': { en: 'Win (胡) on %{tileName}', 'zh-TW': '胡 %{tileZh}' },
   'hint.label.pong': { en: 'Pong (碰) %{tileName}', 'zh-TW': '碰 %{tileZh}' },
   'hint.label.kong': { en: 'Kong (槓) %{tileName}', 'zh-TW': '槓 %{tileZh}' },
-  'hint.label.chi': { en: 'Chi (吃) %{handTiles} + %{tileName}', 'zh-TW': '吃 %{handTiles} + %{tileZh}' },
+  // English names the two tiles from the hand in both scripts (handTilesEn: "七條八條 (7 Bamboo, 8 Bamboo)"), as tileName does.
+  'hint.label.chi': { en: 'Chi (吃) %{handTilesEn} + %{tileName}', 'zh-TW': '吃 %{handTiles} + %{tileZh}' },
   'hint.label.other': { en: '%{action}', 'zh-TW': '%{action}' },
 
   'hint.claim.kongSelf': {
@@ -164,7 +184,8 @@ export const HINT_REASON_KEYS = {
   'hint.claim.kongBad': { en: 'The kong would break up sets you are using elsewhere.', 'zh-TW': '槓了會拆掉你別處要用的順子或刻子。' },
   'hint.claim.kongBreaksConcealed': { en: 'An exposed kong would cost you 門清 on a hand that is already ready.', 'zh-TW': '已經聽牌了，明槓會失去門清。' },
   'hint.claim.takeWin': { en: 'Take the win instead.', 'zh-TW': '直接胡牌就好。' },
-  'hint.claim.coachPrefers': { en: 'The coach prefers %{label}, which leaves the hand in the same shape.', 'zh-TW': '教練會選%{label}，牌型一樣好。' },
+  // The claim the coach prefers: in English with English names too (labelEn: "the pong of 五筒 (5 Dot)"), in Chinese as its label (label: "碰 五筒").
+  'hint.claim.coachPrefers': { en: 'The coach prefers %{labelEn}, which leaves the hand in the same shape.', 'zh-TW': '教練會選%{label}，牌型一樣好。' },
   ...withConcealedVariant('hint.claim.recommendedReady', 'This %{claimName} makes you ready.', '%{claimZh}這張就能聽牌。'),
   ...withConcealedVariant('hint.claim.recommendedCloser', 'This %{claimName} brings you closer to ready.', '%{claimZh}這張能讓你更接近聽牌。'),
   ...withConcealedVariant('hint.claim.improvesReady', 'This %{claimName} would make you ready, but your concealed hand is worth more here.', '%{claimZh}這張雖然能聽牌，但這裡保持門清更有價值。'),
@@ -341,7 +362,7 @@ export function hintFor(s: GameState, seat: number): Hint {
   setStatus(
     base,
     base.shanten === 0
-      ? reason('hint.status.readyWaits', { waits: base.waits.map((w) => kindInfo(w.kind).nameZh).join(' '), waitsZh: base.waits.map((w) => kindInfo(w.kind).nameZh).join('、'), tiles: codes(base.waits.map((w) => w.kind)) })
+      ? reason('hint.status.readyWaits', { waits: base.waits.map((w) => kindInfo(w.kind).nameEn).join(', '), waitsZh: base.waits.map((w) => kindInfo(w.kind).nameZh).join('、'), tiles: codes(base.waits.map((w) => w.kind)) })
       : statusText(base.shanten, followsLigu(s, seat)),
   );
   return base;
@@ -398,17 +419,23 @@ export function efficientDiscard(d: DiscardAdvice, all: readonly DiscardAdvice[]
 }
 
 /**
- * Pro's expected points for discard `d` less those for `e` (both at the same distance), in three parts that
+ * Pro's expected points for discard `d` less those for `e` (both at the same distance), in four parts that
  * add up to the gap: `speed`, its claim-aware win chance (the tiles kept, counted by how often other players'
- * discards bring them) at `e`'s safety; `safety`, its chance of dealing in and what that would cost; and
- * `tieBreak`, Club's tie-breaks (isolated honours and terminals first, honours that score kept, tiles with
- * fewer copies left first), all in points.
+ * discards bring them) at `e`'s value of a win and safety; `value`, what a win is worth (it differs only between
+ * two discards that leave the hand ready, each valued by its own wait) at `d`'s win chance and `e`'s safety;
+ * `safety`, its chance of dealing in and what that would cost; and `tieBreak`, Club's tie-breaks (isolated
+ * honours and terminals first, honours that score kept, tiles with fewer copies left first), all in points.
  */
-export function tradeParts(d: DiscardAdvice, e: DiscardAdvice): { speed: number; safety: number; tieBreak: number } {
+export function tradeParts(d: DiscardAdvice, e: DiscardAdvice): { speed: number; value: number; safety: number; tieBreak: number } {
   const win = (o: DiscardAdvice): number => o.winPoints ?? 0;
-  const speed = (win(d) - win(e)) * (1 - e.danger);
+  let speed = (win(d) - win(e)) * (1 - e.danger);
+  let value = 0;
+  if (d.winChance !== undefined && d.winValue !== undefined && e.winChance !== undefined && e.winValue !== undefined) {
+    speed = (d.winChance - e.winChance) * e.winValue * (1 - e.danger);
+    value = d.winChance * (d.winValue - e.winValue) * (1 - e.danger);
+  }
   const safety = (e.danger - d.danger) * win(d) + (e.safety - d.safety);
-  return { speed, safety, tieBreak: d.score - e.score - speed - safety };
+  return { speed, value, safety, tieBreak: d.score - e.score - speed - value - safety };
 }
 
 /**
@@ -418,7 +445,7 @@ export function tradeParts(d: DiscardAdvice, e: DiscardAdvice): { speed: number;
  * 150 points at the default rules, is about 1.5 points a discard, which matters next to Pro's measured lead of
  * several points a whole hand. Without the floor, a one-off run in December 2026 called a third of the discards
  * of Club bots less safe, over a median gap of 0.3 percentage points; with it, `npm run sim -- --review 200` gives
- * 731 "less safe" lines in 7,864 discards, over a median gap of 2.3 (docs/ARCHITECTURE.md).
+ * 728 "less safe" lines, over a median gap of 2.4 (December 2026; docs/ARCHITECTURE.md has the current counts).
  */
 export const REVIEW_DANGER_GAP = 0.01;
 
@@ -454,18 +481,38 @@ export function likeliestReady(s: GameState, seat: number): number {
 }
 
 /** What the coach traded improving tiles for, as `tradeReason` names it. */
-export type TradeKind = 'claimable' | 'safer' | 'closeCall';
+export type TradeKind = 'claimable' | 'value' | 'saferValue' | 'safer' | 'closeCall';
 
 /**
  * What the coach traded for when it threw `d` rather than `e`, the most efficient tile: the largest part of
  * `tradeParts` in its favour, where safety counts only when `d` is at least REVIEW_DANGER_GAP less likely to
  * deal in. When none is (an exact tie the lower kind broke, or a safety edge too small to name), the
  * tie-breaks' line, whose "about the same" then holds.
+ *
+ * Two ready discards where `d`'s wait is worth more (`tradeParts` value above 0) are judged by what decided the
+ * choice, not only by the largest part. A part is needed when, without it, `d` would no longer lead `e`. What a win is
+ * worth is needed when `d` would not lead with both waits valued the same, at either wait's value: `d`'s at `e`'s
+ * (the value part), or `e`'s raised to `d`'s (`e`'s win chance times the difference, which is the larger when `e` wins
+ * more often). When it is needed, the line names it: 'value', or 'saferValue' when the safety edge (one that can be
+ * named) is needed too, so neither alone would have been enough. When only safety is needed, 'safer'. When neither
+ * is needed (either alone would have been enough), the largest part, as for any other trade.
  */
 export function tradeKind(d: DiscardAdvice, e: DiscardAdvice): TradeKind {
   const parts = tradeParts(d, e);
-  const named: Array<[TradeKind, number]> = [['claimable', parts.speed]];
-  if (e.danger - d.danger >= REVIEW_DANGER_GAP) named.push(['safer', parts.safety]);
+  const safetyNamed = e.danger - d.danger >= REVIEW_DANGER_GAP;
+  if (parts.value > 0) {
+    const gap = d.score - e.score;
+    const raised = (e.winChance ?? 0) * ((d.winValue ?? 0) - (e.winValue ?? 0)) * (1 - e.danger);
+    const valueNeeded = gap - Math.max(parts.value, raised) <= 0;
+    const safetyNeeded = safetyNamed && parts.safety > 0 && gap - parts.safety <= 0;
+    if (valueNeeded) return safetyNeeded ? 'saferValue' : 'value';
+    if (safetyNeeded) return 'safer';
+  }
+  const named: Array<[TradeKind, number]> = [
+    ['claimable', parts.speed],
+    ['value', parts.value],
+  ];
+  if (safetyNamed) named.push(['safer', parts.safety]);
   named.push(['closeCall', parts.tieBreak]);
   const [largest, value] = named.reduce((a, b) => (b[1] > a[1] ? b : a));
   return value > 0 ? largest : 'closeCall';
@@ -479,13 +526,68 @@ export function tradeKind(d: DiscardAdvice, e: DiscardAdvice): TradeKind {
 export function closeCallSafer(d: DiscardAdvice, e: DiscardAdvice): boolean {
   if (tradeKind(d, e) !== 'closeCall' || !(d.danger < e.danger)) return false;
   const parts = tradeParts(d, e);
-  return parts.safety > 0 && parts.safety >= parts.speed && parts.safety >= parts.tieBreak;
+  return parts.safety > 0 && parts.safety >= parts.speed && parts.safety >= parts.value && parts.safety >= parts.tieBreak;
+}
+
+/** A ready discard's wait as a line names it: each live winning tile, its copies left and its 台, and the average points. */
+export interface WaitWorth {
+  waits: ReadyWait[];
+  /**
+   * Each wait with its copies left and the 台 the table would score for a win on it (`shownTai`), on another player's
+   * discard and self-drawn: "3 Character ×3 (2 台 on a discard, 4 台 self-drawn), 6 Character ×2 (3 台 on a discard, 5 台 self-drawn)" and
+   * "三萬×3（2 台，自摸 4 台）、六萬×2（3 台，自摸 5 台）".
+   */
+  list: string;
+  listZh: string;
+  /** What a win collects on average, self-draws included, rounded to the point. */
+  points: number;
+}
+
+/** The wait discard `d` leaves `seat` with (a discard that leaves the hand ready), as `readyWaits` scores it. */
+export function waitWorth(s: GameState, seat: number, d: DiscardAdvice): WaitWorth {
+  const kinds = s.players[seat].hand.map(kindOf);
+  kinds.splice(kinds.indexOf(d.kind), 1);
+  const waits = readyWaits(readySeat(s, seat), countsFromKinds(kinds), d.accepts, unseenCounts(s, seat));
+  let sum = 0;
+  let weight = 0;
+  for (const w of waits) {
+    sum += w.weight * w.points;
+    weight += w.weight;
+  }
+  const tai = (t: number): number => shownTai(s, seat, t);
+  return {
+    waits,
+    list: waits.map((w) => `${kindInfo(w.kind).nameEn} ×${w.live} (${tai(w.taiDiscard)} 台 on a discard, ${tai(w.taiSelf)} 台 self-drawn)`).join(', '),
+    listZh: waits.map((w) => `${kindInfo(w.kind).nameZh}×${w.live}（${tai(w.taiDiscard)} 台，自摸 ${tai(w.taiSelf)} 台）`).join('、'),
+    points: weight > 0 ? Math.round(sum / weight) : 0,
+  };
+}
+
+/**
+ * The 台 the table would score for `seat`'s win from `taiWithoutDealer` (a `ReadyWait`'s, the dealer items left out):
+ * capped at `maxTai`, plus 莊家 and 連莊 when the seat is the dealer, as `scoreWin` totals them. What the line shows;
+ * the points come from the payments themselves (`readyPayment`).
+ */
+export function shownTai(s: GameState, seat: number, taiWithoutDealer: number): number {
+  const r = s.rules;
+  return cappedTai(r, taiWithoutDealer) + (seat === s.dealerSeat ? r.dealerTai + r.dealerStreakTai * s.dealerStreak : 0);
+}
+
+/** The params of a line that compares two ready discards' waits (`hint.discard.worthMoreReady` and the review's). */
+export function worthParams(s: GameState, seat: number, d: DiscardAdvice, e: DiscardAdvice): ReasonParams {
+  const a = waitWorth(s, seat, d);
+  const b = waitWorth(s, seat, e);
+  return { waits: a.list, waitsZh: a.listZh, points: a.points, otherWaits: b.list, otherWaitsZh: b.listZh, otherPoints: b.points, tiles: codes(a.waits.map((w) => w.kind)), otherTiles: codes(b.waits.map((w) => w.kind)) };
 }
 
 /** Why the coach threw `d` rather than `e` (`tradeKind`); `threat` is `likeliestReady` at the decision. */
-function tradeReason(d: DiscardAdvice, e: DiscardAdvice, threat: number): Reason {
+function tradeReason(s: GameState, seat: number, d: DiscardAdvice, e: DiscardAdvice, threat: number): Reason {
   const params: ReasonParams = { ...tileParams(d.kind), otherName: describeKind(e.kind), otherZh: kindInfo(e.kind).nameZh, other: kindInfo(e.kind).code, more: e.acceptance - d.acceptance };
   const kind = tradeKind(d, e);
+  // Only two ready discards differ in what a win is worth: the line names each wait and what it pays.
+  if (kind === 'value' || kind === 'saferValue') {
+    return reason(kind === 'value' ? 'hint.discard.worthMoreReady' : 'hint.discard.saferWorthMoreReady', { ...params, ...worthParams(s, seat, d, e) });
+  }
   const key: HintReasonKey =
     kind === 'safer'
       ? threat >= LOOKS_READY
@@ -506,25 +608,54 @@ export function mostEfficient(all: readonly DiscardAdvice[]): DiscardAdvice {
   return all.filter((o) => distance(o) === best).reduce((a, b) => (b.acceptance > a.acceptance ? b : a));
 }
 
+/**
+ * Whether the ready discard `d` keeps fewer winning tiles than the ready discard `e` and leads it because `d`'s wait is
+ * worth more (`tradeKind` 'value' or 'saferValue'). The coach's line then says so even when `d` keeps nearly as many
+ * tiles (within the 10 percent `efficientDiscard` allows).
+ */
+export function worthMore(d: DiscardAdvice, e: DiscardAdvice): boolean {
+  if (d.shanten !== 0 || e.shanten !== 0 || !(e.acceptance > d.acceptance)) return false;
+  const kind = tradeKind(d, e);
+  return kind === 'value' || kind === 'saferValue';
+}
+
 function explainDiscard(s: GameState, seat: number, d: DiscardAdvice, afterWaits: WaitInfo[], all: readonly DiscardAdvice[]): Reason {
   const tile = tileParams(d.kind);
   // Pro never steps back from the nearest distance, so the coach's tile is always at it.
-  if (!efficientDiscard(d, all)) return tradeReason(d, mostEfficient(all), likeliestReady(s, seat));
+  const eff = mostEfficient(all);
+  if (!efficientDiscard(d, all) || worthMore(d, eff)) return tradeReason(s, seat, d, eff, likeliestReady(s, seat));
   if (d.shanten === 0) {
     if (afterWaits.length === 0) return reason('hint.discard.readyNoWaits', tile);
-    // Each winning tile with its live count; Chinese lists them with 、, English with commas.
-    const w = afterWaits.map((x) => `${kindInfo(x.kind).nameZh}×${x.remaining}`);
-    return reason('hint.discard.ready', { ...tile, waits: w.join(', '), waitsZh: w.join('、'), tiles: codes(afterWaits.map((x) => x.kind)) });
+    // Each winning tile with its live count; Chinese lists them with 、, English with commas and English names.
+    const en = afterWaits.map((x) => `${kindInfo(x.kind).nameEn} ×${x.remaining}`);
+    const zh = afterWaits.map((x) => `${kindInfo(x.kind).nameZh}×${x.remaining}`);
+    return reason('hint.discard.ready', { ...tile, waits: en.join(', '), waitsZh: zh.join('、'), tiles: codes(afterWaits.map((x) => x.kind)) });
   }
   if (d.accepts.length === 0) return reason('hint.discard.isolated', tile);
-  const acc = d.accepts.slice(0, 6).map((k) => kindInfo(k).nameZh).join(' ');
+  // The first six improving kinds: English names for English, as the wait lists give them, Chinese names for zh-TW.
+  const more = d.accepts.length > 6 ? '…' : '';
+  const shown = d.accepts.slice(0, 6).map(kindInfo);
   return reason(d.ligu ? 'hint.discard.efficiencyLigu' : 'hint.discard.efficiency', {
     ...tile,
     kinds: d.accepts.length,
-    accepts: `${acc}${d.accepts.length > 6 ? '…' : ''}`,
+    accepts: `${shown.map((i) => i.nameEn).join(', ')}${more}`,
+    acceptsZh: `${shown.map((i) => i.nameZh).join(' ')}${more}`,
     tiles: codes(d.accepts),
     copies: d.acceptance,
   });
+}
+
+/** A chow's two tiles from the hand, in Chinese ("七條八條") and in both scripts for English ("七條八條 (7 Bamboo, 8 Bamboo)"). */
+const handTilesZh = (own: readonly Kind[]): string => own.map((k) => kindInfo(k).nameZh).join('');
+const handTilesEn = (own: readonly Kind[]): string => `${handTilesZh(own)} (${own.map((k) => kindInfo(k).nameEn).join(', ')})`;
+
+/** A claim named in English with English tile names, for a line that names it in a sentence ("the chow of …", "the pong of …"). */
+function claimEnglish(a: Action, s: GameState): string {
+  const k = s.pending ? kindOf(s.pending.tile) : null;
+  const tileName = k === null ? '' : describeKind(k);
+  if (a.type === 'chi') return `the chow of ${handTilesEn(a.tiles.map((t) => kindOf(t)))} with ${tileName}`;
+  if (a.type === 'pong' || a.type === 'kong') return `the ${claimNames(a.type).claimName} of ${tileName}`;
+  return a.type;
 }
 
 function claimLabel(a: Action, s: GameState): Reason {
@@ -538,7 +669,7 @@ function claimLabel(a: Action, s: GameState): Reason {
       return reason('hint.label.kong', tile);
     case 'chi': {
       const own = a.tiles.map((t) => kindOf(t));
-      return reason('hint.label.chi', { ...tile, handTiles: own.map((k) => kindInfo(k).nameZh).join(''), handCodes: codes(own) });
+      return reason('hint.label.chi', { ...tile, handTiles: handTilesZh(own), handTilesEn: handTilesEn(own), handCodes: codes(own) });
     }
     default:
       return reason('hint.label.other', { action: a.type });
@@ -569,8 +700,8 @@ function claimReason(a: Action, s: GameState, seat: number, sh: number, recommen
   const params: ReasonParams = { shanten: sh, shantenAfter: after, ...claimNames(a.type) };
   if (!recommended && coachPick && coachPick.type !== 'pass' && improves) {
     const other = claimLabel(coachPick, s);
-    // The label is the Chinese claim text (碰 五筒 …), which the English UI already uses on its claim buttons.
-    return reason('hint.claim.coachPrefers', { ...params, label: chineseOf(other) });
+    // Chinese names the claim by its label (碰 五筒 …); English in a sentence with English tile names too.
+    return reason('hint.claim.coachPrefers', { ...params, label: chineseOf(other), labelEn: claimEnglish(coachPick, s) });
   }
   // Each reason has a twin that adds the 門清 warning when the hand is still concealed.
   const pick = (k: 'recommendedReady' | 'recommendedCloser' | 'improvesReady' | 'improvesCloser' | 'alreadyReady' | 'noGain'): Reason =>

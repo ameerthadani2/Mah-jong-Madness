@@ -17,6 +17,14 @@
  *       --matches  <n> counts full matches (16 dealer rotations, streaks and prevailing winds included)
  *                  instead of first hands of fresh matches; the paired difference is per match, also
  *                  shown per hand.
+ *       --base     who sits in the test seat of the twin game (default <vs>): `--base pro-previous` with <vs>
+ *                  club compares Pro with the previous Pro at the same Club tables.
+ *       --rules    a rule preset (`RULE_PRESETS` id, e.g. `big` for 底300/台100); default rules otherwise.
+ *       --dump     a file to write the paired differences to, one hand a line.
+ *       Research only: <skill>, <vs> and <base> may also be `pro-previous`, Pro with one value for the whole hand
+ *       even once it is ready (`BOT_WEIGHTS.proReadyValue` 0 for that seat's decisions): Pro as it was before each
+ *       ready wait was valued on its own. It is no player-facing tier. The registered comparison
+ *       (docs/ARCHITECTURE.md, holdout-r12) is `--ladder pro 8000 --seed holdout-r12-a --base pro-previous`.
  *
  *   tsx scripts/simulate.ts --ligu <n> [--seed <prefix>] [--tai <liguTai>]
  *       嚦咕嚦咕 at a table that plays it: for each tier, <n> paired hands (test seat `hand % 4`, three
@@ -76,7 +84,7 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { applyAction, BOT_WEIGHTS, chooseAction, currentShanten, discardOptions, countsFromKinds, hashState, isLegal, kindOf, liguFor, liguMarginOf, matchSnapshot, newGame, nextHand, reviewHand, RULE_LIMITS, tilesRemaining, TOTAL_SETS, unseenCounts, withRules, type Action, type BotSkill, type GameState } from '../src/index';
+import { applyAction, BOT_WEIGHTS, chooseAction, currentShanten, DEFAULT_RULES, discardOptions, countsFromKinds, hashState, isLegal, kindOf, liguFor, liguMarginOf, matchSnapshot, newGame, nextHand, reviewHand, RULE_LIMITS, RULE_PRESETS, rulesFromPreset, tilesRemaining, TOTAL_SETS, unseenCounts, withRules, type Action, type BotSkill, type GameState, type RuleSet } from '../src/index';
 import { againstReference, GATE_HANDS, GATE_MAX_DROP, gateFailures, PRO_TERMS_OFF, summarise, termsVerdict, type GateReference, type SeatStats } from '../test/helpers/gate';
 import { pinnedDecisions } from '../test/helpers/pin';
 import { recordHand, type ReferenceFile } from '../test/helpers/reference';
@@ -96,15 +104,20 @@ interface Timing {
   illegal: number;
 }
 const WARM_UP = 1000;
-const timing = new Map<BotSkill, Timing>();
+/** A seat's player: a tier, or (research only) `pro-previous`, Pro without the ready-wait values. */
+type SeatSkill = BotSkill | 'pro-previous';
+const timing = new Map<SeatSkill, Timing>();
 /** `--ligu` only: the seat that plays blind to 嚦咕嚦咕 (`BOT_WEIGHTS.ligu` 0 for its decisions), or -1. */
 let liguBlindSeat = -1;
-function timed(s: GameState, seat: number, skill: BotSkill): Action | null {
+function timed(s: GameState, seat: number, skill: SeatSkill): Action | null {
   const t0 = process.hrtime.bigint();
   const knows = BOT_WEIGHTS.ligu;
+  const ready = BOT_WEIGHTS.proReadyValue;
   if (seat === liguBlindSeat) BOT_WEIGHTS.ligu = 0;
-  const a = chooseAction(s, seat, { seed: `bot${seat}`, skill });
+  if (skill === 'pro-previous') BOT_WEIGHTS.proReadyValue = 0;
+  const a = chooseAction(s, seat, { seed: `bot${seat}`, skill: skill === 'pro-previous' ? 'pro' : skill });
   BOT_WEIGHTS.ligu = knows;
+  BOT_WEIGHTS.proReadyValue = ready;
   const dt = process.hrtime.bigint() - t0;
   const t = timing.get(skill) ?? { decisions: 0, ns: 0n, maxNs: 0n, warmMaxNs: 0n, illegal: 0 };
   if (a) {
@@ -119,7 +132,7 @@ function timed(s: GameState, seat: number, skill: BotSkill): Action | null {
 }
 
 /** Play one hand to the end with the given skill per seat, checking invariants every step. */
-function playHand(s: GameState, skills: readonly BotSkill[]): GameState {
+function playHand(s: GameState, skills: readonly SeatSkill[]): GameState {
   let steps = 0;
   while (s.phase !== 'ended') {
     checkInvariants(s);
@@ -170,8 +183,8 @@ function record(s: GameState, pick: (seat: number) => Tally): void {
 }
 
 /** Play a full match, feeding every hand into the tallies; returns the final state and the hand count. */
-function playMatch(seed: string, skills: readonly BotSkill[], pick: ((seat: number) => Tally) | null): { s: GameState; hands: number } {
-  let s = newGame(seed);
+function playMatch(seed: string, skills: readonly SeatSkill[], pick: ((seat: number) => Tally) | null, rules: RuleSet = DEFAULT_RULES): { s: GameState; hands: number } {
+  let s = newGame(seed, rules);
   let hands = 0;
   // `nextHand` returns a state with `matchOver` set (and no deal) once the last rotation is done.
   while (!s.matchOver) {
@@ -184,45 +197,52 @@ function playMatch(seed: string, skills: readonly BotSkill[], pick: ((seat: numb
 }
 
 interface LadderOptions {
-  skill: BotSkill;
-  vs: BotSkill;
+  skill: SeatSkill;
+  vs: SeatSkill;
+  /** Who sits in the test seat of the twin game (default `vs`). */
+  base: SeatSkill;
   n: number;
   prefix: string;
   matches: boolean;
+  rules: RuleSet;
+  /** File to write the paired differences to, one hand a line. */
+  dump?: string;
 }
 
 function runLadder(o: LadderOptions): void {
   const test = tally();
   const others = tally();
-  // Paired: the test seat's score with `skill` there minus its score on the same seed with `vs` there.
+  // Paired: the test seat's score with `skill` there minus its score on the same seed with `base` there.
   const paired: number[] = [];
   let hands = 0;
   let draws = 0;
   const started = Date.now();
   for (let i = 0; i < o.n; i++) {
     const testSeat = i % 4;
-    const skills = [0, 1, 2, 3].map((seat): BotSkill => (seat === testSeat ? o.skill : o.vs));
+    const skills = [0, 1, 2, 3].map((seat): SeatSkill => (seat === testSeat ? o.skill : o.vs));
+    const twin = [0, 1, 2, 3].map((seat): SeatSkill => (seat === testSeat ? o.base : o.vs));
     const pick = (seat: number) => (seat === testSeat ? test : others);
     const seed = `${o.prefix}-${i}`;
     if (o.matches) {
-      const a = playMatch(seed, skills, pick);
+      const a = playMatch(seed, skills, pick, o.rules);
       hands += a.hands;
-      const b = o.skill === o.vs ? a : playMatch(seed, [o.vs, o.vs, o.vs, o.vs], null);
+      const b = o.skill === o.base ? a : playMatch(seed, twin, null, o.rules);
       paired.push(a.s.scores[testSeat] - b.s.scores[testSeat]);
     } else {
-      const a = playHand(newGame(seed), skills);
+      const a = playHand(newGame(seed, o.rules), skills);
       hands++;
       if (a.result!.type !== 'win') draws++;
       record(a, pick);
-      const b = o.skill === o.vs ? a : playHand(newGame(seed), [o.vs, o.vs, o.vs, o.vs]);
+      const b = o.skill === o.base ? a : playHand(newGame(seed, o.rules), twin);
       paired.push(a.result!.scoreDelta[testSeat] - b.result!.scoreDelta[testSeat]);
     }
   }
+  if (o.dump) writeFileSync(o.dump, paired.join('\n') + '\n');
   const ms = Date.now() - started;
   const line = (label: string, t: Tally) =>
     `${label.padEnd(9)} win ${pct(t.wins, t.seatHands).padStart(6)}  pts/hand ${perHand(t).toFixed(2).padStart(8)}  deal-in ${pct(t.dealIns, t.seatHands).padStart(6)}  台/win ${(t.tai / Math.max(1, t.wins)).toFixed(2)}  flushes ${t.flushes}`;
   const unit = o.matches ? 'matches' : 'hands';
-  console.log(`ladder ${o.skill} vs 3 ${o.vs}: ${unit}=${o.n} seed=${o.prefix}${o.matches ? ` hands=${hands}` : ` draws=${draws} (${pct(draws, hands)})`}`);
+  console.log(`ladder ${o.skill} vs 3 ${o.vs} (twin seat ${o.base}, 底${o.rules.basePoints}/台${o.rules.taiPoints}): ${unit}=${o.n} seed=${o.prefix}${o.matches ? ` hands=${hands}` : ` draws=${draws} (${pct(draws, hands)})`}`);
   console.log(line(o.skill, test));
   console.log(line(o.vs, others));
   console.log(`${o.skill} minus ${o.vs} (unpaired): ${(perHand(test) - perHand(others)).toFixed(2)} pts/hand; ${(ms / hands).toFixed(1)} ms per hand played`);
@@ -233,8 +253,8 @@ function runLadder(o: LadderOptions): void {
   const p = summarise(paired);
   const scale = o.matches ? hands / o.n : 1;
   const per = (x: number) => (o.matches ? `${x.toFixed(1)} pts/match (${(x / scale).toFixed(2)} pts/hand)` : `${x.toFixed(2)} pts/hand`);
-  console.log(`${o.skill} minus ${o.vs} (paired, same seeds and seat): ${per(p.mean)}, se ${p.se.toFixed(2)}, 95% interval [${p.low.toFixed(2)}, ${p.high.toFixed(2)}]`);
-  if (o.skill !== o.vs) console.log(p.low > 0 ? `${o.skill} is ahead of ${o.vs} at 95%` : p.high < 0 ? `${o.skill} is behind ${o.vs} at 95%` : `no clear difference from ${o.vs} at 95%`);
+  console.log(`${o.skill} minus ${o.base} (paired, same seeds and seat): ${per(p.mean)}, se ${p.se.toFixed(2)}, 95% interval [${p.low.toFixed(2)}, ${p.high.toFixed(2)}]`);
+  if (o.skill !== o.base) console.log(p.low > 0 ? `${o.skill} is ahead of ${o.base} at 95%` : p.high < 0 ? `${o.skill} is behind ${o.base} at 95%` : `no clear difference from ${o.base} at 95%`);
 }
 
 function runMatches(matches: number): void {
@@ -353,6 +373,10 @@ const SKILLS: readonly BotSkill[] = ['beginner', 'club', 'pro'];
 function skillArg(v: string | undefined): BotSkill {
   if (!SKILLS.includes(v as BotSkill)) throw new Error(`Unknown skill "${String(v)}" (beginner | club | pro)`);
   return v as BotSkill;
+}
+/** A ladder seat: a tier, or `pro-previous` (research only). */
+function seatArg(v: string | undefined): SeatSkill {
+  return v === 'pro-previous' ? v : skillArg(v);
 }
 function countArg(v: string | undefined, fallback: number): number {
   const n = Number(v ?? fallback);
@@ -678,9 +702,13 @@ else if (flag('--variants')) {
 else if (flag('--ladder')) {
   const matches = flag('--matches');
   const prefix = option('--seed') ?? 'ladder';
-  const vs = skillArg(option('--vs') ?? 'club');
-  const skill = skillArg(args[0]);
-  runLadder({ skill, vs, n: countArg(args[1], 500), prefix, matches });
+  const vs = seatArg(option('--vs') ?? 'club');
+  const skill = seatArg(args[0]);
+  const base = seatArg(option('--base') ?? vs);
+  const preset = option('--rules');
+  if (preset !== undefined && !RULE_PRESETS.some((r) => r.id === preset)) throw new Error(`Unknown rules preset "${preset}" (${RULE_PRESETS.map((r) => r.id).join(', ')})`);
+  const rules = preset ? rulesFromPreset(preset) : DEFAULT_RULES;
+  runLadder({ skill, vs, base, n: countArg(args[1], 500), prefix, matches, rules, dump: option('--dump') });
 } else {
   runMatches(countArg(args[0], 20));
 }

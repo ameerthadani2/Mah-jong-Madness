@@ -40,6 +40,13 @@ export const GATE_MAX_DROP = 1;
  */
 export const PRO_TERMS_OFF: Partial<typeof BOT_WEIGHTS> = { proDanger: 0 };
 
+/**
+ * Pro's ready-wait values switched off: every discard is valued with one value for the whole hand (`winValue`),
+ * even one that leaves the hand ready. This is the previous Pro, kept to measure the part against it (research
+ * only: `npm run sim -- --ladder pro <n> --seed <prefix> --base pro-previous`, or `--weights` with this object).
+ */
+export const PRO_READY_OFF: Partial<typeof BOT_WEIGHTS> = { proReadyValue: 0 };
+
 export interface GateSeries {
   mean: number;
   se: number;

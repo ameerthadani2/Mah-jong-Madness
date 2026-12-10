@@ -1,7 +1,7 @@
 /**
  * Pro's discard model: every discard is valued in one currency, expected points.
  *
- *   EV(discard) = (1 − p) × V × P_win − Σ_i p_i × C_i + tie-breaks × (points of one tile of acceptance)
+ *   EV(discard) = (1 − p) × (P_win × V) − Σ_i p_i × C_i + tie-breaks × (points of one tile of acceptance)
  *
  * - P_win (`winChanceChain`): the chance of winning the hand from the distance and the acceptance the
  *   discard leaves, by a Markov chain over distance-to-ready levels and the go-rounds left in the wall,
@@ -10,6 +10,9 @@
  * - p_i (`tenpaiChance` × `waitChanceEv`): the chance that seat i is ready and waits on the tile, both
  *   read by logistic models from what the table shows (exposed sets, discard rows, the copies in sight).
  * - V (`winValue`): what a win is worth on average under the rule set; C_i what dealing into seat i costs.
+ *   For a discard that leaves the hand ready (聽牌), V is that wait's own value instead (`readyWinValue`): each
+ *   live winning tile is scored by the table's own scorer (`scoreWin`), won on a discard and self-drawn, paid as
+ *   the table pays, and weighted by how often it comes. So the table's scoring is on Pro's decision path.
  *
  * Every function here is pure and reads only what the deciding seat can see; nothing is sampled. Every
  * operation on the way gives the same bits on every engine we ship on (`detmath.ts`: IEEE 754 arithmetic and
@@ -22,9 +25,11 @@
  */
 import type { Counts, DiscardOption } from './hand';
 import type { PlayerState } from './game';
+import type { Meld } from './meld';
 import type { RuleSet } from './rules';
 import { detPow, detSigmoid as sigmoid } from './detmath';
-import { isHonorKind, KIND_WIND, kindOf, rankOfKind, type Kind } from './tiles';
+import { cappedTai, DEALER_KEYS, liveWaitsBeforeWin, scoreWinBothWays, type TaiItem } from './scoring';
+import { isHonorKind, KIND_WIND, kindOf, NUM_PLAY_KINDS, rankOfKind, type Kind } from './tiles';
 
 const suitOf = (k: Kind): number => (k < KIND_WIND ? Math.floor(k / 9) : -1);
 const isTerminalOrHonour = (k: Kind): boolean => k >= KIND_WIND || rankOfKind(k) === 1 || rankOfKind(k) === 9;
@@ -159,6 +164,121 @@ export function winChanceChain(distance: number, acceptance: number, unseenTotal
 export function winValue(rules: Pick<RuleSet, 'basePoints' | 'taiPoints'>, dealer: boolean): number {
   const v = (250 / 148) * (rules.basePoints + 2.4 * rules.taiPoints);
   return dealer ? v * 1.25 : v;
+}
+
+// ---------------------------------------------------------------------------
+// What a ready hand's win is worth
+// ---------------------------------------------------------------------------
+
+/**
+ * A ready wait's share of self-drawn wins, per winning kind, is 1 / (1 + READY_SELF_DRAW × claimRate(kind)): the
+ * more often other players throw a kind, the more of its wins come on a discard. Fitted at design time on the
+ * ready Pro discards whose wait later won, over 3,000 hands of Pro against three Club bots (seed prefix
+ * `p2a-fit`), as the factor that matches the self-draw share of each claimRate class, weighted by wins, rounded.
+ * The research script that fitted it is not in this repository (commit ba507b3, `scripts/fit-value.ts`).
+ */
+export const READY_SELF_DRAW = 1.6;
+
+/**
+ * What a win also prevents (the opponents' self-draws it ends), as a share of a typical payment
+ * (basePoints + 2.4 台): `winValue` counts 250 for a win at the default rules, 222 of them the winner's own
+ * points and about 28 prevented, and 28 / 148 rounds to 0.19. Chosen by hand from those figures; no script fits it.
+ */
+export const WIN_PREVENTS = 0.19;
+
+/** What the ready-hand value reads of the deciding seat, besides its concealed tiles. */
+export interface ReadySeat {
+  rules: RuleSet;
+  seat: number;
+  dealerSeat: number;
+  /** Consecutive hands the dealer has held (0 on the first). */
+  dealerStreak: number;
+  prevailingWind: number;
+  melds: Meld[];
+  /** Bonus tiles banked, as kinds. */
+  flowers: Kind[];
+}
+
+/** 台 of a scored win without the dealer items, which the table pays per payer (`computePayments`). */
+function taiWithoutDealer(items: readonly TaiItem[]): number {
+  let t = 0;
+  for (const i of items) if (!DEALER_KEYS.has(i.key)) t += i.tai;
+  return t;
+}
+
+/**
+ * Points the seat collects for a win of `tai` (dealer items excluded, capped at `maxTai` as the table caps them):
+ * self-drawn from three payers, or on a discard from one. The dealer's extra 台 are paid by each payer when the
+ * winner is the dealer, and by the dealer alone otherwise, so a non-dealer's win on a discard counts them a third
+ * of the time (the dealer is one of the three seats that may throw the tile).
+ */
+export function readyPayment(c: ReadySeat, tai: number, selfDrawn: boolean): number {
+  const r = c.rules;
+  const base = r.basePoints + r.taiPoints * cappedTai(r, tai);
+  const extra = r.taiPoints * (r.dealerTai + r.dealerStreakTai * c.dealerStreak);
+  if (c.seat === c.dealerSeat) return selfDrawn ? 3 * (base + extra) : base + extra;
+  return selfDrawn ? 3 * base + extra : base + extra / 3;
+}
+
+/** What a win prevents, in points (`WIN_PREVENTS` of a typical payment under the table's rules). */
+export function preventedPoints(rules: Pick<RuleSet, 'basePoints' | 'taiPoints'>): number {
+  return WIN_PREVENTS * (rules.basePoints + 2.4 * rules.taiPoints);
+}
+
+/** One winning kind of a ready hand, as `readyWinValue` counts it. */
+export interface ReadyWait {
+  kind: Kind;
+  /** Copies the seat cannot see. */
+  live: number;
+  /** 台 of a win on it, without the dealer items: on a discard, and self-drawn. */
+  taiDiscard: number;
+  taiSelf: number;
+  /** Share of its wins that are self-drawn (`READY_SELF_DRAW`). */
+  selfShare: number;
+  /** How often it comes: live copies × (1 + claimRate), a draw against the other players' discards. */
+  weight: number;
+  /** Points a win on it collects on average, self-draws at `selfShare` (prevented points not included). */
+  points: number;
+}
+
+/**
+ * Every live winning kind of a ready hand (`counts`: 3n+1 concealed tiles; `winning`: the kinds that complete it),
+ * each scored by `scoreWin` won on a discard and self-drawn. A kind with no copy unseen is left out.
+ */
+export function readyWaits(c: ReadySeat, counts: Counts, winning: readonly Kind[], unseen: Counts): ReadyWait[] {
+  const concealed: Kind[] = [];
+  for (let k = 0; k < NUM_PLAY_KINDS; k++) for (let n = 0; n < counts[k]; n++) concealed.push(k);
+  const out: ReadyWait[] = [];
+  // The hand's live waits, which 獨聽 reads, are the same for every winning kind and both ways of winning: found once.
+  let live: Kind[] | undefined;
+  for (const k of winning) {
+    if (unseen[k] <= 0) continue;
+    live ??= liveWaitsBeforeWin({ rules: c.rules, concealed, melds: c.melds });
+    const ctx = { rules: c.rules, seat: c.seat, dealerSeat: c.dealerSeat, dealerStreak: c.dealerStreak, prevailingWind: c.prevailingWind, concealed, melds: c.melds, flowers: c.flowers, winningTile: k };
+    const scored = scoreWinBothWays(ctx, (c.seat + 1) % 4, live);
+    const taiDiscard = taiWithoutDealer(scored.discard.items);
+    const taiSelf = taiWithoutDealer(scored.selfDrawn.items);
+    const rho = claimRate(k);
+    const selfShare = 1 / (1 + READY_SELF_DRAW * rho);
+    const points = (1 - selfShare) * readyPayment(c, taiDiscard, false) + selfShare * readyPayment(c, taiSelf, true);
+    out.push({ kind: k, live: unseen[k], taiDiscard, taiSelf, selfShare, weight: unseen[k] * (1 + rho), points });
+  }
+  return out;
+}
+
+/**
+ * What a win is worth for a ready hand, in points: the average over its live winning kinds of what a win on each
+ * collects (`readyWaits`), weighted by how often each comes, plus what a win prevents. 0 when no winning tile is
+ * left (the hand cannot win, and its win chance is 0 too).
+ */
+export function readyWinValue(c: ReadySeat, counts: Counts, winning: readonly Kind[], unseen: Counts): number {
+  let sum = 0;
+  let weight = 0;
+  for (const w of readyWaits(c, counts, winning, unseen)) {
+    sum += w.weight * w.points;
+    weight += w.weight;
+  }
+  return weight > 0 ? sum / weight + preventedPoints(c.rules) : 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -383,8 +503,13 @@ export interface EvInput {
   options: readonly DiscardOption[];
   unseen: Counts;
   draws: number;
-  /** What a win is worth (`winValue`). */
+  /** What a win is worth (`winValue`): for every discard, or only for those that leave the hand not ready. */
   value: number;
+  /**
+   * The deciding seat, to value each discard that leaves the hand ready by its own wait (`readyWinValue`). Absent:
+   * every discard uses `value` (the previous Pro, kept for measurement: `BOT_WEIGHTS.proReadyValue` 0).
+   */
+  ready?: ReadySeat;
   opponents: readonly EvOpponent[];
   /** Club's tie-breaks for throwing a kind, in tiles of acceptance (an isolated honour 0.3, a terminal 0.2, ...). */
   tieBreak: (kind: Kind) => number;
@@ -401,7 +526,7 @@ export interface EvOption {
   /** Claim-aware acceptance the chain was given. */
   effective: number;
   winChance: number;
-  /** What a win is worth (`EvInput.value`). */
+  /** What a win is worth: the wait's own value for a discard that leaves the hand ready, `EvInput.value` otherwise. */
   value: number;
   /** Expected points of winning: the win chance times what a win is worth, if the tile does not deal in. */
   speed: number;
@@ -435,15 +560,16 @@ export function evaluateDiscards(t: EvInput): EvOption[] {
   const U = t.unseen.reduce((a, b) => a + b, 0);
   const oppTenpai = t.opponents.map((o) => o.tableTenpai);
   const counts = t.counts;
-  const eff = t.options.map((o) => {
+  const eff: number[] = [];
+  const value: number[] = [];
+  for (const o of t.options) {
     const distance = o.rank ?? o.shanten;
-    // 嚦咕嚦咕 takes no claims: its acceptance is drawn only.
-    if (o.ligu) return o.acceptance;
     counts[o.kind]--;
-    const e = effectiveAcceptance(counts, distance === 0, o.accepts, t.unseen, t.allowChi);
+    // 嚦咕嚦咕 takes no claims: its acceptance is drawn only.
+    eff.push(o.ligu ? o.acceptance : effectiveAcceptance(counts, distance === 0, o.accepts, t.unseen, t.allowChi));
+    value.push(distance === 0 && t.ready ? readyWinValue(t.ready, counts, o.accepts, t.unseen) : t.value);
     counts[o.kind]++;
-    return e;
-  });
+  }
   const pw = (distance: number, acceptance: number): number => winChanceChain(distance, acceptance, U, t.draws, oppTenpai);
   // Points of one more tile of acceptance at the best option, the unit of the tie-breaks.
   const best = Math.min(...t.options.map((o) => o.rank ?? o.shanten));
@@ -455,11 +581,15 @@ export function evaluateDiscards(t: EvInput): EvOption[] {
   return t.options.map((o, i) => {
     const distance = o.rank ?? o.shanten;
     const winChance = pw(distance, eff[i]);
+    // Expected points of winning, if the tile does not deal in.
+    const win = winChance * value[i];
     // The deal-in read as it stands (reported), and weighted by `danger` (ranked).
     const read = dealInRead(t.opponents, o.kind, 1);
     const ranked = t.danger === 1 ? read : dealInRead(t.opponents, o.kind, t.danger);
-    const speed = read.safe * winChance * t.value;
-    const ev = ranked.safe * winChance * t.value - ranked.points + t.tieBreak(o.kind) * tileValue;
-    return { kind: o.kind, distance, effective: eff[i], winChance, value: t.value, speed, dealIn: read.p, dealInPoints: read.points, ev };
+    // Without `ready` (the previous Pro, kept for measurement) the products keep the previous order, safe × winChance
+    // first, so its numbers match the previous Pro's to the last bit, not only its decisions.
+    const speed = t.ready ? read.safe * win : read.safe * winChance * t.value;
+    const ev = (t.ready ? ranked.safe * win : ranked.safe * winChance * t.value) - ranked.points + t.tieBreak(o.kind) * tileValue;
+    return { kind: o.kind, distance, effective: eff[i], winChance, value: value[i], speed, dealIn: read.p, dealInPoints: read.points, ev };
   });
 }

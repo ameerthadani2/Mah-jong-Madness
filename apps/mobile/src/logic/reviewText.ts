@@ -1,7 +1,7 @@
 /**
  * The words of a hand review in the app's language. The engine's review reasons carry tile names in Chinese
- * (`actualName`, `bestName`) for both languages; a player reading English gets the English names the puzzles
- * use, rebuilt here from the tile codes that travel in the same params.
+ * (`actualName`, `bestName`, `effName`, `safestName`, `honour`) for both languages; a player reading English gets
+ * the English names the puzzles use, rebuilt here from the tile codes that travel in the same params.
  */
 import { kindFromCode, kindOf, type Kind, type ReasonParams, type ReviewedMove } from '@mjm/engine';
 import { tileName } from './puzzle';
@@ -56,6 +56,9 @@ export function reviewReasonParams(key: string, params: ReasonParams, locale: st
   // The most efficient tile, named beside the coach's own (`eff`), and the honour of a value pong (`tile`).
   const eff = kindOfCode(params.eff);
   if (eff !== null && 'effName' in params) out.effName = tileName(eff, locale);
+  // The safest tile in hand, named in a fold that was not to it (`review.discard.foldNotSafest`).
+  const safest = kindOfCode(params.safest);
+  if (safest !== null && 'safestName' in params) out.safestName = tileName(safest, locale);
   const tile = kindOfCode(params.tile);
   if (tile !== null && 'honour' in params) out.honour = tileName(tile, locale);
   if (key === 'review.turn.kongNotBest' && typeof params.best === 'string') {

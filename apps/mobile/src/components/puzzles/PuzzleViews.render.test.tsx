@@ -108,7 +108,7 @@ describe('the value puzzle view', () => {
 
   it('shows the winds and the hand, and no projections before the answer', async () => {
     await show(VALUE);
-    expect(screen.getByText('Several discards leave you ready. Which one is worth the most? Here 台 count: the coach at the table plays for speed and safety and does not weigh 台, so it may throw another tile.')).toBeOnTheScreen();
+    expect(screen.getByText('Several discards leave you ready. Which one is worth the most? Count each wait’s live tiles and the 台 a win on them scores: this puzzle scores a wait as its tiles times what a win pays. The coach at the table weighs the same things, but it reckons your chance of winning, which grows more slowly than the number of tiles, so now and then it keeps a smaller wait for a bigger win than this puzzle accepts, or a wait on tiles other players throw more often.')).toBeOnTheScreen();
     expect(screen.getByText(`Seat: ${tileName(VALUE.seatWind, 'en')}`)).toBeOnTheScreen();
     expect(screen.queryByText('What each discard is worth')).toBeNull();
   });

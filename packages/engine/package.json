@@ -14,7 +14,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "sim": "tsx scripts/simulate.ts",
-    "detcheck": "tsx scripts/detcheck.ts"
+    "detcheck": "tsx scripts/detcheck.ts",
+    "review-scan": "tsx scripts/review-scan.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

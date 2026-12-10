@@ -186,6 +186,11 @@ describe('the bots decide the same on every JavaScript engine', () => {
   it('the decision path is the files bot.ts, hints.ts and review.ts reach, all inside src', () => {
     for (const f of ['bot.ts', 'botEv.ts', 'detmath.ts', 'game.ts', 'hand.ts', 'hints.ts', 'review.ts', 'rules.ts', 'scoring.ts', 'tiles.ts']) expect(path.files).toContain(f);
     expect(path.outside).toEqual([]);
+    // Pro values a ready hand's waits with the table's own scorer: scoring.ts and what it reaches are on the path
+    // through the model itself, not only through the game.
+    const model = importClosure(['botEv.ts']);
+    for (const f of ['scoring.ts', 'hand.ts', 'rules.ts', 'meld.ts', 'tiles.ts', 'detmath.ts']) expect(model.files).toContain(f);
+    for (const f of model.files) expect(path.files).toContain(f);
   });
 
   it('no file on it uses Math.exp, log, pow, a trigonometric function, Math.random, **, a clock or locale formatting', () => {

@@ -110,17 +110,46 @@ export function prevailingWindKind(prevailingWind: number): Kind {
 }
 
 export function scoreWin(ctx: WinContext): ScoreResult {
-  if (ctx.flowerWin) return scoreFlowerWin(ctx, ctx.flowerWin);
+  return scoreWinGivenWaits(ctx);
+}
+
+/**
+ * The hand's live waits before the win, as 獨聽 reads them: the kinds that would complete the concealed tiles, a kind
+ * skipped when the player's own tiles (concealed plus own melds) hold all four copies. They depend only on the
+ * concealed tiles, the melds and the rules, not on the winning tile or how it was won.
+ */
+export function liveWaitsBeforeWin(ctx: Pick<WinContext, 'concealed' | 'melds' | 'rules'>): Kind[] {
+  const ownMeldCounts = countsFromKinds(ctx.melds.flatMap((m) => m.tiles.map(kindOf)));
+  return waits(countsFromKinds(ctx.concealed), TOTAL_SETS - ctx.melds.length, ownMeldCounts, playsLigu(ctx.rules));
+}
+
+/**
+ * The scorer's reading of a winning hand's tiles, which does not depend on how the tile was won: its counts with the
+ * winning tile, the sets it still needs, every five-set decomposition and whether it is 嚦咕嚦咕.
+ */
+interface WinShape {
+  counts: Counts;
+  setsNeeded: number;
+  decomps: Decomposition[];
+  ligu: boolean;
+}
+
+function winShape(ctx: Pick<WinContext, 'concealed' | 'melds' | 'rules' | 'winningTile'>): WinShape {
   const counts = countsFromKinds([...ctx.concealed, ctx.winningTile]);
   const setsNeeded = TOTAL_SETS - ctx.melds.length;
-  const decomps = decompose(counts, setsNeeded);
-  const ligu = playsLigu(ctx.rules) && isLiguShape(counts, setsNeeded);
+  return { counts, setsNeeded, decomps: decompose(counts, setsNeeded), ligu: playsLigu(ctx.rules) && isLiguShape(counts, setsNeeded) };
+}
+
+/** The best-scoring reading of `shape` won as `ctx` says; `liveWaits` as `scoreWinGivenWaits` takes them. */
+function scoreShape(ctx: WinContext, shape: WinShape, liveWaits: readonly Kind[] | undefined): ScoreResult {
+  const { counts, setsNeeded, decomps, ligu } = shape;
   if (decomps.length === 0 && !ligu) {
     return { tai: 0, taiUncapped: 0, items: [], decomposition: null, concealedSetTypes: [] };
   }
   let best: ScoreResult | null = null;
+  const live = decomps.length > 0 ? (liveWaits ?? liveWaitsBeforeWin(ctx)) : [];
   for (const d of decomps) {
-    const r = scoreDecomposition(ctx, d, setsNeeded);
+    const r = scoreDecomposition(ctx, d, setsNeeded, live);
     // Compare uncapped totals so the cap never hides the genuinely better reading.
     if (!best || r.taiUncapped > best.taiUncapped) best = r;
   }
@@ -130,6 +159,31 @@ export function scoreWin(ctx: WinContext): ScoreResult {
     if (!best || r.taiUncapped > best.taiUncapped) best = r;
   }
   return best!;
+}
+
+/**
+ * `scoreWin`, with the hand's live waits (`liveWaitsBeforeWin` of the same concealed tiles, melds and rules) given
+ * when the caller already has them. Omitted, they are found once, and only if the hand has a five-set reading to
+ * score. The result is the same either way.
+ */
+export function scoreWinGivenWaits(ctx: WinContext, liveWaits?: readonly Kind[]): ScoreResult {
+  if (ctx.flowerWin) return scoreFlowerWin(ctx, ctx.flowerWin);
+  return scoreShape(ctx, winShape(ctx), liveWaits);
+}
+
+/**
+ * The same win scored both ways, as two `scoreWin` calls would score it: on a discard from `fromSeat`, and
+ * self-drawn. The hand's tiles are read once for both. Pro's ready-hand value (`readyWaits` in botEv.ts) scores every
+ * winning kind of a wait both ways, and passes the hand's live waits (`liveWaitsBeforeWin`), the same for all of
+ * them. Not for flower wins.
+ */
+export function scoreWinBothWays(
+  ctx: Omit<WinContext, 'selfDrawn' | 'fromSeat' | 'flowerWin'>,
+  fromSeat: number,
+  liveWaits?: readonly Kind[],
+): { discard: ScoreResult; selfDrawn: ScoreResult } {
+  const shape = winShape(ctx);
+  return { discard: scoreShape({ ...ctx, selfDrawn: false, fromSeat }, shape, liveWaits), selfDrawn: scoreShape({ ...ctx, selfDrawn: true }, shape, liveWaits) };
 }
 
 /**
@@ -255,7 +309,7 @@ function limitDealItem(ctx: WinContext): TaiItem | null {
   return null;
 }
 
-function scoreDecomposition(ctx: WinContext, d: Decomposition, setsNeeded: number): ScoreResult {
+function scoreDecomposition(ctx: WinContext, d: Decomposition, setsNeeded: number, liveWaits: readonly Kind[]): ScoreResult {
   const items: TaiItem[] = [];
   const rules = ctx.rules;
   const concealedCounts = countsFromKinds(ctx.concealed);
@@ -329,8 +383,7 @@ function scoreDecomposition(ctx: WinContext, d: Decomposition, setsNeeded: numbe
   // A kind is dead only when the player's own tiles (concealed plus own melds) hold all
   // four copies; other players' discards are not considered. The begging hands are
   // always a single wait, so they absorb 獨聽.
-  const ownMeldCounts = countsFromKinds(ctx.melds.flatMap((m) => m.tiles.map(kindOf)));
-  const liveWaits = waits(concealedCounts, setsNeeded, ownMeldCounts, playsLigu(rules));
+  // `liveWaits` (`liveWaitsBeforeWin`) is the same for every decomposition, so `scoreWinGivenWaits` finds it once.
   const singleWait = liveWaits.length === 1 && !begging && !limitDeal;
   if (singleWait) items.push(T('single_wait', '獨聽', 'Single Wait', 1));
 

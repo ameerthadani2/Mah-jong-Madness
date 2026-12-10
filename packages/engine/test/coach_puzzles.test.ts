@@ -33,6 +33,7 @@ import {
   LOOKS_READY,
   newGame,
   REVIEW_DANGER_GAP,
+  scoreWin,
   tradeParts,
   type DiscardPuzzle,
   type GameState,
@@ -47,6 +48,8 @@ const TRADES = [
   "hint.discard.claimable",
   "hint.discard.closeCall",
   "hint.discard.closeCallSafer",
+  "hint.discard.worthMore",
+  "hint.discard.saferWorthMore",
 ];
 const isTrade = (key: string) =>
   TRADES.some((t) => key === t || key === `${t}Ready`);
@@ -106,9 +109,10 @@ describe("the coach and the discard puzzles", () => {
         const other = kindsFromString(String(params.other))[0];
         const acceptance = (kind: number) =>
           p.options.find((o) => o.kind === kind)!.acceptance;
-        // The tile it names instead is right by the puzzle, and keeps exactly the tiles the line says.
+        // The tile it names instead is right by the puzzle, and keeps exactly the tiles the line says. A ready tile
+        // whose wait is worth more may keep nearly as many tiles, so the puzzle may accept it too.
         expect(checkDiscardAnswer(p, other), p.seed).toBe(true);
-        expect(checkDiscardAnswer(p, k), p.seed).toBe(false);
+        if (key !== "hint.discard.worthMoreReady" && key !== "hint.discard.saferWorthMoreReady") expect(checkDiscardAnswer(p, k), p.seed).toBe(false);
         expect(params.more, p.seed).toBe(acceptance(other) - acceptance(k));
       };
       for (const p of [...dailies, ...hard]) check(p);
@@ -128,6 +132,10 @@ describe("the coach and the discard puzzles", () => {
     const h = coached(p.hand);
     expect(kindInfo(h.bestDiscard!.kind).code).toBe("3s");
     expect(h.discardReasonKey).toBe("hint.discard.efficiency");
+    // English names the improving tiles in English, as the wait lists do; zh-TW keeps the Chinese names.
+    expect(h.discardReason).toMatch(/^Discard 三條 \(3 Bamboo\)\. \d+ kinds \([A-Za-z0-9 ,…]+\) then improve your hand/);
+    expect(h.discardReason).not.toMatch(/kinds \([^)]*[一二三四五六七八九]/);
+    expect(zh(h)).toMatch(/^打 三條。之後有 \d+ 種牌（[一二三四五六七八九萬筒條東南西北中發白 …]+）能改善手牌/);
   });
 
   it("keeps an honour pair because any player's discard can pong it, and says so", () => {
@@ -167,24 +175,49 @@ describe("the coach and the discard puzzles", () => {
     expect(zh(h)).toBe("打 一筒：這張比較不會讓別人胡。打 五條 會多 3 張進張。");
     const best = h.discards.find((d) => kindInfo(d.kind).code === "5s")!;
     expect(best.danger - h.bestDiscard!.danger).toBeGreaterThanOrEqual(REVIEW_DANGER_GAP);
-    const ready = hintFor(playedTo("ligu-pin-10", 48), 1);
+    const ready = hintFor(playedTo("adopt-hint-29", 57), 0);
     expect(ready.discardReasonKey).toBe("hint.discard.saferReady");
     expect(ready.discardReason).toBe(
-      "Discard 五條 (5 Bamboo): an opponent may be close to ready, and it is the safer tile. Throwing 三萬 (3 Character) instead would leave you more winning tiles (1 more).",
+      "Discard 八萬 (8 Character): an opponent may be close to ready, and it is the safer tile. Throwing 四萬 (4 Character) instead would leave you more winning tiles (1 more).",
     );
     expect(zh(ready)).toBe(
-      "打 五條：有對手可能快聽牌了，這張比較安全。打 三萬 會多聽 1 張。",
+      "打 八萬：有對手可能快聽牌了，這張比較安全。打 四萬 會多聽 1 張。",
     );
   });
 
+  it("once ready, says when it keeps fewer winning tiles because the wait is worth more, naming each wait with its 台 and what a win pays", () => {
+    // Seat 0 sits West (seat 2 deals) in the East round. Throwing 7s waits on 8s or 東 for 碰碰胡 and concealed pongs;
+    // throwing 8s waits on 6s or 9s, more tiles but smaller wins.
+    const s = { ...setup({}, ["666m 777m 111p 7777s 88s EE", "", "", ""], 40), dealerSeat: 2 };
+    const h = hintFor(s, 0);
+    expect(kindInfo(h.bestDiscard!.kind).code).toBe("7s");
+    expect(h.discardReasonKey).toBe("hint.discard.worthMoreReady");
+    expect(h.discardReason).toBe(
+      "Discard 七條 (7 Bamboo): you keep fewer winning tiles, but a win is worth more. Waiting on 8 Bamboo ×2 (10 台 on a discard, 15 台 self-drawn), East Wind ×2 (11 台 on a discard, 16 台 self-drawn), a win pays about 496 points on average; throwing 八條 (8 Bamboo) would wait on 6 Bamboo ×4 (6 台 on a discard, 8 台 self-drawn), 9 Bamboo ×4 (6 台 on a discard, 8 台 self-drawn): 4 more, but about 343 a win. Once you are ready, the coach weighs what each win pays as well as how many tiles are left. (Each tile shows the 台 the table scores for a win on it, on another player’s discard and self-drawn; the points average the two, paid as the table pays.)",
+    );
+    expect(zh(h)).toBe(
+      "打 七條：聽的張數比較少，但胡了比較大。聽 八條×2（10 台，自摸 15 台）、東×2（11 台，自摸 16 台），胡了平均約 496 分；打 八條 會聽 六條×4（6 台，自摸 8 台）、九條×4（6 台，自摸 8 台），多 4 張，但平均約 343 分。聽牌之後，教練除了算還剩幾張，也算胡了能拿多少。（每張牌列出胡別人打出的台數和自摸的台數；分數是兩種胡法照牌桌付法算出的平均。）",
+    );
+    // The 台 it names are the scorer's, for a win on a discard (dealer items aside: seat 0 does not deal).
+    const tai = (hand: string, win: string) =>
+      scoreWin({ rules: s.rules, seat: 0, dealerSeat: 2, dealerStreak: 0, prevailingWind: 0, concealed: kindsFromString(hand), melds: [], flowers: [], winningTile: kindsFromString(win)[0], selfDrawn: false, fromSeat: 1 }).tai;
+    expect([tai("666m 777m 111p 777s 88s EE", "8s"), tai("666m 777m 111p 777s 88s EE", "E")]).toEqual([10, 11]);
+    expect([tai("666m 777m 111p 7777s 8s EE", "6s"), tai("666m 777m 111p 7777s 8s EE", "9s")]).toEqual([6, 6]);
+    // Value, not speed or safety, is the largest part of its lead.
+    const other = h.discards.find((d) => kindInfo(d.kind).code === "8s")!;
+    const parts = tradeParts(h.bestDiscard!, other);
+    expect(parts.value).toBeGreaterThan(Math.max(parts.speed, parts.safety, parts.tieBreak));
+    expect(parts.speed).toBeLessThan(0);
+  });
+
   it("says when the tiles it needs come more easily from discards, and when it was a close call, in both languages", () => {
-    const claim = hintFor(playedTo("ligu-pin-4", 50), 1);
+    const claim = hintFor(playedTo("adopt-hint-166", 66), 2);
     expect(claim.discardReasonKey).toBe("hint.discard.claimableReady");
     expect(claim.discardReason).toBe(
-      "Discard 五筒 (5 Dot): the tiles you then need are easier to get from other players’ discards. Throwing 七筒 (7 Dot) instead would leave you more winning tiles (1 more).",
+      "Discard 四筒 (4 Dot): the tiles you then need are easier to get from other players’ discards. Throwing 九筒 (9 Dot) instead would leave you more winning tiles (1 more).",
     );
     expect(zh(claim)).toBe(
-      "打 五筒：之後要的牌比較容易從別人打出的牌拿到。打 七筒 會多聽 1 張。",
+      "打 四筒：之後要的牌比較容易從別人打出的牌拿到。打 九筒 會多聽 1 張。",
     );
     // A close call that a safety edge under the one-point floor decided: the line says the tile is slightly safer.
     const safer = hintFor(playedTo("ligu-pin-17", 20), 0);
@@ -209,10 +242,11 @@ describe("the coach and the discard puzzles", () => {
     expect(zh(h)).toBe("打 五萬：這是這局最後一張打出的牌，你已經不可能胡，聽牌也沒有用了。這張最不會讓別人胡（照教練的估計是 0.0%）。");
   });
 
-  it("never gives up a step, names the largest part of its lead, and never counts a trade it did not make", () => {
+  it("never gives up a step, names the largest part of its lead (between two ready waits, what was needed), and never counts a trade it did not make", () => {
     const distance = (d: Hint["discards"][number]) => d.rank ?? d.shanten;
     const KEY = {
       speed: "hint.discard.claimable",
+      value: "hint.discard.worthMore",
       safety: "hint.discard.safer",
       tieBreak: "hint.discard.closeCall",
     } as const;
@@ -233,6 +267,7 @@ describe("the coach and the discard puzzles", () => {
       "fold-pin-114",
       "ligu-pin-4",
       "ligu-pin-37",
+      "adopt-hint-22",
     ]) {
       let g = newGame(seed);
       for (let step = 0; step < 400 && g.phase !== "ended"; step++) {
@@ -255,7 +290,7 @@ describe("the coach and the discard puzzles", () => {
             const parts = tradeParts(d, e);
             // The parts add up to the lead in expected points, and the line names the largest in the tile's favour.
             expect(
-              parts.speed + parts.safety + parts.tieBreak,
+              parts.speed + parts.value + parts.safety + parts.tieBreak,
               `${seed} step ${step}`,
             ).toBeCloseTo(d.score - e.score, 6);
             const allowed = (
@@ -267,18 +302,35 @@ describe("the coach and the discard puzzles", () => {
             const [largest, value] = allowed.reduce((a, b) =>
               b[1] > a[1] ? b : a,
             );
+            // Between two ready discards whose waits differ in worth, a part is named when it was needed: without
+            // it the coach's tile would not lead. Without the wait's value means both waits valued the same, at
+            // either wait's value.
+            const gap = d.score - e.score;
+            const safetyNeeded = e.danger - d.danger >= REVIEW_DANGER_GAP && parts.safety > 0 && gap - parts.safety <= 0;
+            const valueNeeded = parts.value > 0 && gap - Math.max(parts.value, e.winChance! * (d.winValue! - e.winValue!) * (1 - e.danger)) <= 0;
+            const expected =
+              parts.value > 0 && valueNeeded
+                ? safetyNeeded
+                  ? "hint.discard.saferWorthMore"
+                  : KEY.value
+                : parts.value > 0 && safetyNeeded
+                  ? KEY.safety
+                  : value > 0
+                    ? KEY[largest]
+                    : KEY.tieBreak;
             expect(
               base(key),
               `${seed} step ${step}: ${x.discardReason}`,
-            ).toBe(value > 0 ? KEY[largest] : KEY.tieBreak);
+            ).toBe(expected);
             if (key.startsWith("hint.discard.safer")) {
               expect(d.safety, `${seed} step ${step}`).toBeLessThan(e.safety);
               expect(
                 e.danger - d.danger,
                 `${seed} step ${step}`,
               ).toBeGreaterThanOrEqual(REVIEW_DANGER_GAP);
-              // The threat is named exactly when the coach's read reaches the level.
-              expect(
+              // The threat is named exactly when the coach's read reaches the level (the line that also names
+              // the wait's worth says only that the tile is less likely to deal in).
+              if (!key.startsWith("hint.discard.saferWorthMore")) expect(
                 key.replace(/Ready$/, "").endsWith("Quiet"),
                 `${seed} step ${step}`,
               ).toBe(likeliestReady(g, g.turn) < LOOKS_READY);
@@ -288,7 +340,7 @@ describe("the coach and the discard puzzles", () => {
               expect(key.replace(/Ready$/, "") === "hint.discard.closeCallSafer", `${seed} step ${step}`).toBe(closeCallSafer(d, e));
             if (key.startsWith("hint.discard.closeCallSafer")) {
               expect(d.danger, `${seed} step ${step}`).toBeLessThan(e.danger);
-              expect(parts.safety, `${seed} step ${step}`).toBeGreaterThanOrEqual(Math.max(parts.speed, parts.tieBreak));
+              expect(parts.safety, `${seed} step ${step}`).toBeGreaterThanOrEqual(Math.max(parts.speed, parts.value, parts.tieBreak));
             }
             trades[key.replace(/Ready$/, "").replace(/Quiet$/, "")] = (trades[key.replace(/Ready$/, "").replace(/Quiet$/, "")] ?? 0) + 1;
           }
@@ -318,5 +370,26 @@ describe("the coach and the discard puzzles", () => {
     // form is not.
     expect(trades["hint.discard.closeCallSafer"]).toBeGreaterThan(0);
     expect(lasts).toBeGreaterThan(0);
+  });
+
+  it("names a chow's tiles in English in the English claim label and in the line that prefers another claim", () => {
+    // Step 43 of ccrv-0, four Club bots (seeds run0 to run3): seat 2 may chow the 五萬 two ways.
+    let s: GameState = newGame("ccrv-0");
+    for (let step = 0; step < 43; step++) {
+      for (let p = 0; p < 4; p++) {
+        const a = chooseAction(s, p, { skill: "club", seed: `run${p}` });
+        if (a) {
+          s = applyAction(s, p, a);
+          break;
+        }
+      }
+    }
+    const c = hintFor(s, 2).claims.find((x) => x.reasonKey === "hint.claim.coachPrefers")!;
+    expect(formatEngineReason(c.labelKey, c.labelParams, "en")).toBe("Chi (吃) 六萬七萬 (6 Character, 7 Character) + 五萬 (5 Character)");
+    expect(formatEngineReason(c.labelKey, c.labelParams, "zh-TW")).toBe("吃 六萬七萬 + 五萬");
+    expect(formatEngineReason(c.reasonKey, c.reasonParams, "en")).toBe(
+      "The coach prefers the chow of 四萬六萬 (4 Character, 6 Character) with 五萬 (5 Character), which leaves the hand in the same shape.",
+    );
+    expect(formatEngineReason(c.reasonKey, c.reasonParams, "zh-TW")).toBe("教練會選吃 四萬六萬 + 五萬，牌型一樣好。");
   });
 });

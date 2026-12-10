@@ -105,7 +105,7 @@ describe('plain Taiwanese wording in the app', () => {
     const { engineStrings } = await import('./engineWording');
     const at = (o: Record<string, unknown>, key: string) => key.split('.').reduce<unknown>((n, k) => (n as Record<string, unknown>)?.[k], o) as string;
     // The coach's bar and sheet (the engine's template, in the app's wording), the claim button's gloss and spoken name.
-    expect(at(engineStrings('en'), 'hint.label.chi')).toBe('Chow (吃) %{handTiles} + %{tileName}');
+    expect(at(engineStrings('en'), 'hint.label.chi')).toBe('Chow (吃) %{handTilesEn} + %{tileName}');
     expect(en.table.claimGloss.chi).toBe('Chow');
     expect(en.table.a11y.chi).toBe('Chow');
     expect(en.review.action.chi).toMatch(/^Chow /);

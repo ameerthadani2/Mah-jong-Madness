@@ -11,7 +11,8 @@ import { DEFAULT_RULES } from './rules';
 import { prevailingWindKind, seatWindKind } from './scoring';
 import { isHonorKind, kindOf, KIND_DRAGON, KIND_WIND, NUM_PLAY_KINDS, type Kind } from './tiles';
 import { TilePool, randomSet, buildTable, shantenByDiscard, shapeWaits, tileEn, tileZh, seatViews, readyHand, type PuzzleDifficulty, type PuzzleMeld, type PuzzleSeatView, type PuzzleExplanation, type SeatSetup } from './puzzletable';
-import { VALUE_SELF_DRAW_SHARE, scoreWaits } from './puzzlevalue';
+import { scoreWaits } from './puzzlevalue';
+import { valueTileScore } from './valuecount';
 
 export type ClaimChoice = 'pass' | 'hu' | 'pong' | 'kong' | 'chi';
 
@@ -296,8 +297,7 @@ function claimAttempt(seed: string, difficulty: PuzzleDifficulty, rng: Rng): Cla
 
 /** Points of a win at `tai` with the default rules, a quarter self-drawn (paid by all three). */
 function winWorth(tai: number): number {
-  const r = DEFAULT_RULES;
-  return (1 - VALUE_SELF_DRAW_SHARE) * (r.basePoints + r.taiPoints * tai) + VALUE_SELF_DRAW_SHARE * 3 * (r.basePoints + r.taiPoints * tai);
+  return valueTileScore(DEFAULT_RULES, tai, tai);
 }
 
 /** Shanten, value and waits of seat 0's hand after answering a claim window with `a` (see `ClaimOption`). */
