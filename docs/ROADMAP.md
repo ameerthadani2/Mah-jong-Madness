@@ -29,7 +29,7 @@ The programme that takes the app from the audited 3.7/10 (`docs/ASSESSMENT.md`) 
 - Real iPhone and low-end Android runs, profiling, zh-TW review, store listings and screenshots in both languages, TestFlight external beta.
 
 ## Phase 8 — content and validation (content done; validation open)
-- Done: 36 lessons in six tracks, defence, claim and value puzzle themes beside best discard and read the wait, a puzzle rating, and leaderboards for the daily puzzle, Puzzle Rush and the rating, with results the server verifies.
+- Done: 36 lessons in six tracks, defence, claim and value puzzle themes beside best discard and read the wait, a puzzle rating, and leaderboards for the daily puzzle, Puzzle Rush and the rating, with results the server verifies. "Your mistakes" in Learn (December 2026): the player's own discard-turn mistakes and blunders from the hand reviews they open, kept on the phone and asked again, judged each time by the current coach (docs/ARCHITECTURE.md).
 - Open: the golden scoring table checked against a reference app, beta clubs and interviews.
 
 ## Built outside the original phases
@@ -39,6 +39,7 @@ The programme that takes the app from the audited 3.7/10 (`docs/ASSESSMENT.md`) 
 - Deployment: Fly and Neon runbook, deploy workflow with a smoke test, TestFlight and Play build workflows.
 
 ## Later
+- "Your mistakes", a possible second version: claim positions (93 of the 195 mistakes a Beginner bot made in the design run were on a claim, and they need a claim layout of the table) and inaccuracies (their safety reasons are hard to teach from one position). Neither is kept today.
 - Bot policy versions, so a change to the bots needs no forced update. Today any change to a bot tier's decisions must ship the server and a minimum app build together ([`DEPLOY.md`](DEPLOY.md), Server first, then the app), because the phone recomputes the bots' moves with the engine it carries and marks a different move red. The proper fix: the server names its bot-policy version in the welcome (and in the hand's record), the engine keeps the previous policy beside the current one for at least one release, and the phone recomputes with the version the table names. A phone that does not know that version shows the bots' moves as amber ("this table's bots follow a rule this app does not have yet"), not red, and still checks everything else. The determinism hash pin (`packages/engine/test/helpers/detpins.ts`) then belongs to that version, so a policy change that does not bump it fails CI.
 - Optional rule variants: 一炮多響 payment splits, and 一條龍 and 三色同順 counted with an exposed chow (they are table options now, chows in hand only; docs/RULES.md). 七對子 cannot be a 16-tile hand, and no Taiwanese table rule was found for a 16-tile 十三么; neither is planned. Pinyin/Bopomofo tile labels; spectator seats; a public engine and verifier release.
 - Fairness, two older red hands the honest batteries still find (both occur on the code before unit 20 too; neither comes from the timing rules):

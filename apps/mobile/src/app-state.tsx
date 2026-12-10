@@ -31,6 +31,8 @@ export type Screen =
   | { name: 'learn' }
   | { name: 'lesson'; id: string }
   | { name: 'drill'; kind: 'discard' | 'waits' }
+  /** "Your mistakes": kept positions from the player's own hand reviews, asked again (screens/MistakeDrillScreen.tsx). */
+  | { name: 'mistakes' }
   | { name: 'daily' }
   | { name: 'rush' }
   | { name: 'leaderboards'; /** The board shown first (today's daily puzzle when not given). */ board?: BoardKind }

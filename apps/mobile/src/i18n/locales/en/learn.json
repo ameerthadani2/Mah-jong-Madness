@@ -71,5 +71,46 @@
     "nextCta": "Next lesson",
     "back": "Back to Learn"
   },
-  "cardButton": "%{action}: %{title}"
+  "cardButton": "%{action}: %{title}",
+  "turnTable": {
+    "rules": "Table: %{rules}",
+    "you": "You",
+    "dealer": "Dealer 莊家",
+    "streak": {
+      "one": "Dealer kept the deal once (連莊)",
+      "other": "Dealer kept the deal %{count} times (連莊)"
+    },
+    "wall": {
+      "one": "1 tile left in the wall",
+      "other": "%{count} tiles left in the wall"
+    },
+    "wallEmpty": "No tiles left in the wall",
+    "drawnTile": "%{tile}, just drawn",
+    "discardHint": "Throws this tile",
+    "kong": "Kong 槓 %{tile}"
+  },
+  "mistakes": {
+    "title": "Your mistakes",
+    "card": "Your own moves that a hand review graded a mistake or a blunder. Play them again.",
+    "due": {
+      "one": "1 to practise today",
+      "other": "%{count} to practise today"
+    },
+    "noneDue": "Nothing due today",
+    "cta": "Practise",
+    "position": "%{n} of %{total}",
+    "prompt": "Your own turn, from a hand you played. What do you do?",
+    "right": "Right.",
+    "wrong": "Not this time.",
+    "coachMove": "The coach's move: %{move}.",
+    "inThatHand": "What you played in that hand: %{move}.",
+    "coachPrefersNow": "The coach's move here has changed since you played this hand. Now: %{now}. Then: %{then}.",
+    "coachChanged": "The coach has been updated since this hand, and it now accepts your move. This one is removed from your list.",
+    "stays": "It stays on your list.",
+    "again": "Counted for today. Get it right on one more day and it leaves your list.",
+    "retired": "Right on two different days: this one is removed from your list.",
+    "empty": "Nothing to practise yet. When you open a hand review, any move it grades a mistake or a blunder on your own turn is kept here.",
+    "noneToday": "Nothing more to practise today. A position you answered right today comes back on another day.",
+    "footnote": "These positions are kept on this phone only, up to 50, and are not saved to your account. Each answer is checked by the current coach. Answers here do not change your puzzle rating."
+  }
 }

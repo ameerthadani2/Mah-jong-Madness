@@ -87,9 +87,9 @@ export const SCORING_LESSONS: Lesson[] = [
     track: 'scoring',
     title: '底 and 台 arithmetic',
     titleZh: '底台怎麼算',
-    minutes: 3,
-    summary: 'Turn 台 into points: 底 + 台 × 台值, with worked examples at 底100/台20 and 底300/台100.',
-    summaryZh: '把台數換成點數：底加台數乘以每台點數，用底100/台20和底300/台100實際算一遍。',
+    minutes: 5,
+    summary: 'Turn 台 into points: 底 + 台 × 台值, with worked examples at 底100/台20 and 底300/台100, and how often the stakes change which wait is best.',
+    summaryZh: '把台數換成點數：底加台數乘以每台點數，用底100/台20和底300/台100實際算一遍，再看底和台的大小，常不常會改變最好的聽法。',
     steps: [
       {
         title: 'The formula',
@@ -131,6 +131,23 @@ export const SCORING_LESSONS: Lesson[] = [
         body: 'At 底100/台20 the 底 is most of a small hand: 1 台 pays 120, 5 台 pays 200. At 底300/台100 the 台 take over: 1 台 pays 400, 5 台 pays 800. The larger the 台值 is next to the 底, the more a value hand is worth chasing.',
         bodyZh: '打底 100、每台 20 的時候，小牌的點數大多來自底：1 台 120、5 台 200。打底 300、每台 100，台數就變成主角：1 台 400、5 台 800。每台點數比底越大，越值得做大牌。',
         hand: '123m 456m 345s 678s CC 99s',
+      },
+      {
+        // Every figure here is a total from packages/engine/test/fixtures/stakes-figures.json, worded by figureText
+        // (test/stakes.test.ts checks both languages against it).
+        title: 'Is the widest wait always right?',
+        titleZh: '聽最多張一定對嗎？',
+        body: 'We had four Club-level computer players play 68,506 hands, and stopped at each of the 125,498 turns where two or more discards left a hand ready. We counted only the winning tiles the player whose turn it was could not see, scored each one with a quarter of the wins self-drawn, and called a discard good enough when its score by this count was within a tenth of the best. The count does not weigh how much of the wall is left. At 底100/台20, when discards tie for the most winning tiles, take the one that scores more 台: a tie that only the 台 could settle came up about 1 time in 13. Otherwise keeping the most winning tiles was wrong about 1 time in 2,300. The bigger each 台 is beside the 底, the more often a slower, bigger wait is worth it: keeping the most tiles was wrong about 1 time in 930 at 底300/台100 (Big Game), and about 1 time in 45 at 底100/台100, a table you can set yourself.',
+        bodyZh: '我們讓四個「牌友」等級的電腦玩家打了 68,506 手牌，每次有兩張以上的牌打出去都能聽牌，就停下來算，一共 125,498 次。能胡的牌只算輪到的那一家看不到的張數，每張都算分，四次胡牌算一次自摸；用這個算法算出的分數跟最好的差不到一成，就算夠好。這個算法不算牌牆還剩多少。打底100/台20 時，如果幾種打法能胡的張數一樣多，就選台數多的那一種：這種只能靠台數決定的情況，大約每 13 次有 1 次。除此之外，留最多張能胡的牌會錯，大約每 2,300 次有 1 次。每台點數比底越大，聽得慢但台數大的打法就越常比較划算：打底300/台100（大局）時，留最多張會錯，大約每 930 次有 1 次；打底100/台100（可以自己設定的牌桌）時，大約每 45 次有 1 次。',
+      },
+      {
+        // C6 (test/fixtures/stakes-positions.ts): test/stakes.test.ts recomputes every number from the value judge, and
+        // lessons_coach.test.ts checks the coach's two choices.
+        title: 'Worked example: one hand, two tables',
+        titleZh: '範例：同一手牌，兩種牌桌',
+        body: 'You are not the dealer and you sit North in the East round, with exposed pongs of 888s and 北. In hand: 3m 3m 4m 444s 55s 中中中. Throw 3m and you wait on 2m or 5m: 8 tiles, 2 台 on a discard (北 and 中), 3 self-drawn. Throw 4m and you wait on 3m or 5s: 4 tiles, but 碰碰胡 makes it 6 台 on a discard, 9 self-drawn. Count each winning tile, a quarter of the wins self-drawn and paid by all three. At 底100/台20 that gives 1,800 for 3m and 1,500 for 4m: by this count, throw 3m. At 底100/台100 it gives 4,200 and 5,100: by this count, throw 4m. This count leaves out how much of the wall is left, and the coach weighs that too: early in a hand a big wait has more draws to come in. In this hand at 底100/台20 the coach throws 4m with 60 draws left, and 3m with 30.',
+        bodyZh: '你不是莊家，東風圈坐北，已經碰出 888s 和北風。手上是 3m 3m 4m 444s 55s 和三張中。打 3m 就聽 2m 或 5m：8 張，胡別人打的牌是 2 台（北和中），自摸 3 台。打 4m 就聽 3m 或 5s：只有 4 張，但有碰碰胡，胡別人打的牌是 6 台，自摸 9 台。把每一張能胡的牌都算進去，四次胡牌算一次自摸、三家都付。打底100/台20，3m 算出 1,800，4m 算出 1,500：按這個算法，打 3m。打底100/台100，算出 4,200 和 5,100：按這個算法，打 4m。這個算法沒有算牌牆還剩多少，教練會把這點也算進去：一手牌剛開始時，聽大牌還有很多次摸牌的機會。這手牌在底100/台20，還能摸 60 張時教練打 4m，剩 30 張時打 3m。',
+        hand: '334m 444s 55s CCC',
       },
       {
         title: 'Practice: which tile pays more?',

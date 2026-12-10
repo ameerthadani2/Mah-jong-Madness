@@ -12,6 +12,7 @@ import { DEFAULT_PUZZLE_RATING, migratePuzzleProgress, type RatingEntry } from '
 import { validArchive, type ArchivedTable } from './logic/tableArchive';
 import { validRed, type KeptRed } from './logic/redHands';
 import { validJournal, type MoveJournal } from './logic/moveJournal';
+import { validKept, type KeptMistake } from './logic/keptMistakes';
 
 export { DEFAULT_PROFILE, type Profile } from './logic/profile';
 
@@ -84,7 +85,7 @@ export type ActiveSession =
       rulesReset?: boolean;
     };
 
-const KEYS = { profile: 'mjm.profile', settings: 'mjm.settings', progress: 'mjm.progress', session: 'mjm.activeSession', archive: 'mjm.tableArchive', red: 'mjm.redHands', journal: 'mjm.moveJournal', age: 'mjm.age' } as const;
+const KEYS = { profile: 'mjm.profile', settings: 'mjm.settings', progress: 'mjm.progress', session: 'mjm.activeSession', archive: 'mjm.tableArchive', red: 'mjm.redHands', journal: 'mjm.moveJournal', age: 'mjm.age', kept: 'mjm.keptMistakes' } as const;
 
 export const DEFAULT_SETTINGS: Settings = { rules: DEFAULT_RULES, coach: true, botSkill: 'beginner', sound: true, tableTheme: 'classic', locale: 'auto' };
 export const DEFAULT_PROGRESS: Progress = {
@@ -219,6 +220,20 @@ export const storage = {
     }
   },
   saveRedHands: (list: readonly KeptRed[]) => save(KEYS.red, list),
+  /**
+   * The player's kept mistakes (logic/keptMistakes.ts): sound entries of this version only, none too old. Kept on this
+   * phone only, for every account on it, and not cleared on sign-out, as progress is.
+   */
+  loadKeptMistakes: async (today: string = todayKey()): Promise<KeptMistake[]> => {
+    try {
+      const raw = await AsyncStorage.getItem(KEYS.kept);
+      return raw ? validKept(JSON.parse(raw), today) : [];
+    } catch {
+      return [];
+    }
+  },
+  /** Write the kept mistakes: true once the phone holds `list`; false when the write failed, and the caller keeps its old list. */
+  saveKeptMistakes: (list: readonly KeptMistake[]) => save(KEYS.kept, list),
   /** The journal of moves (logic/moveJournal.ts): its well-formed lists, or none. */
   loadJournal: async (): Promise<MoveJournal> => {
     try {

@@ -91,7 +91,22 @@ describe('the review grades what the lessons teach as the player’s call', () =
     expect(likeliestReady(s, 0)).toBeLessThan(LOOKS_READY);
     const m = throwing(s, 0, '2s');
     expect(m.grade).toBe('mistake');
-    expect(m.reasonKey).toBe('review.discard.worseShanten');
+    expect(m.reasonKey).toBe('review.discard.worseShantenReady');
+  });
+
+  it('says the coach’s tile would have left the hand ready, not "0 from ready"', () => {
+    // Four sets, a pair and 5s 7s: throwing the lone North waits on 6s; throwing 5s leaves the hand one from ready.
+    const s = setup({}, ['123m 456m 789p 234s 57s CC N', '', '', ''], 30);
+    const m = throwing(s, 0, '5s');
+    expect([m.shantenActual, m.shantenBest]).toEqual([1, 0]);
+    expect(m.reasonKey).toBe('review.discard.worseShantenReady');
+    expect(m.explanation).toBe('五條 leaves you 1 from ready; 北 would have left you ready.');
+    expect(zh(m)).toBe('打 五條 之後差 1 張聽牌；打 北 就聽牌了。');
+    // When the coach's tile leaves the hand one from ready, the plain line still gives both counts.
+    const t = setup({}, ['123m 456m 789p 23s 57s C 9p 1s E', '', '', ''], 30);
+    const n = throwing(t, 0, '2s');
+    expect([n.shantenActual, n.shantenBest, n.reasonKey]).toEqual([2, 1, 'review.discard.worseShanten']);
+    expect(n.explanation).toMatch(/^二條 leaves you 2 from ready; .+ would leave you 1\.$/);
   });
 
   it('keeping a value-honour pair the coach would break: your call', () => {

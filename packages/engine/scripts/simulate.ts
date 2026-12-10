@@ -77,17 +77,31 @@
  *       four Club bots (default seed prefix `review`), every seat reviewed as a player would review it. Grades,
  *       the discard lines by key, and for each "less safe" line the gap in the coach's deal-in read.
  *
+ *   tsx scripts/simulate.ts --stakes --seed <prefix> --matches <n> [--record]
+ *       How often keeping the most winning tiles is wrong, by stakes: <n> whole matches of four Club bots at the default
+ *       table (seeds `<prefix>-0` on), every seat's ready choice judged at 底100/台20, 底50/台10, 底300/台100 and
+ *       底100/台100, in two views of which tiles are live (definition and loop: test/helpers/stakes.ts). Prints the
+ *       counts for each stake and view, and progress (matches done, hands a second) to stderr. `--record` writes
+ *       test/fixtures/stakes-figures.json once the run ends, to a temporary file first, so a run cut off leaves the
+ *       fixture as it was. The series is `stakes-r1`.
+ *
+ *   tsx scripts/simulate.ts --stakes --flips --seed <prefix> --matches <n>
+ *       The search for a practice hand whose right discard changes with the stakes and not with the wall count, over
+ *       the same turns (test/helpers/stakes.ts, `runFlipSearch`): how many candidates it tested, how many passed each
+ *       of its three tests at every wall count, and the nearest three.
+ *
  *   --weights '<json>' (any mode) overrides BOT_WEIGHTS first, e.g. '{"proConcealedShanten":2}' to
  *   check that the gate catches the old Pro regression.
  *
  * From the repository root: `npm run sim -- --ladder pro 600 --seed report`.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { applyAction, BOT_WEIGHTS, chooseAction, currentShanten, DEFAULT_RULES, discardOptions, countsFromKinds, hashState, isLegal, kindOf, liguFor, liguMarginOf, matchSnapshot, newGame, nextHand, reviewHand, RULE_LIMITS, RULE_PRESETS, rulesFromPreset, tilesRemaining, TOTAL_SETS, unseenCounts, withRules, type Action, type BotSkill, type GameState, type RuleSet } from '../src/index';
 import { againstReference, GATE_HANDS, GATE_MAX_DROP, gateFailures, PRO_TERMS_OFF, summarise, termsVerdict, type GateReference, type SeatStats } from '../test/helpers/gate';
 import { pinnedDecisions } from '../test/helpers/pin';
 import { recordHand, type ReferenceFile } from '../test/helpers/reference';
+import { flipReport, runFlipSearch, runStakesSeries, stakesFixtureJson, stakesReport } from '../test/helpers/stakes';
 
 function checkInvariants(s: GameState): void {
   const total = s.players.reduce((n, p) => n + p.hand.length + p.melds.reduce((m, x) => m + x.tiles.length, 0) + p.flowers.length + p.discards.length, 0) + tilesRemaining(s);
@@ -616,6 +630,40 @@ function runBehaviour(n: number, prefix: string): void {
   console.log(`pro minus club ${d.mean.toFixed(2)} pts/hand (se ${d.se.toFixed(2)}, 95% ${d.low.toFixed(2)} to ${d.high.toFixed(2)}); ${((Date.now() - started) / 1000).toFixed(0)} s`);
 }
 
+/** Count ready choices by stakes over `matches` whole Club matches (`--stakes`); the counting is in test/helpers/stakes.ts. */
+function runStakes(series: string, matches: number, record: boolean): void {
+  const started = Date.now();
+  let shown = 0;
+  const f = runStakesSeries(series, matches, (done, hands) => {
+    const now = Date.now();
+    if (done < matches && now - shown < 10_000) return;
+    shown = now;
+    process.stderr.write(`stakes: ${done} of ${matches} matches, ${hands} hands, ${((1000 * hands) / Math.max(1, now - started)).toFixed(1)} hands a second\n`);
+  });
+  for (const line of stakesReport(f)) console.log(line);
+  console.log(`${((Date.now() - started) / 1000).toFixed(0)} s`);
+  if (record) {
+    const file = fixture('stakes-figures.json');
+    writeFileSync(`${file}.tmp`, stakesFixtureJson(f));
+    renameSync(`${file}.tmp`, file);
+    console.log(`recorded ${file}`);
+  }
+}
+
+/** Look for a practice hand over `matches` whole Club matches (`--stakes --flips`); the search is in test/helpers/stakes.ts. */
+function runFlips(series: string, matches: number): void {
+  const started = Date.now();
+  let shown = 0;
+  const f = runFlipSearch(series, matches, (done, found) => {
+    const now = Date.now();
+    if (done < matches && now - shown < 10_000) return;
+    shown = now;
+    process.stderr.write(`flips: ${done} of ${matches} matches, ${found} candidates\n`);
+  });
+  for (const line of flipReport(f)) console.log(line);
+  console.log(`${((Date.now() - started) / 1000).toFixed(0)} s`);
+}
+
 /** Review every seat of `n` all-Club hands and tally what the review says (`--review`). */
 function runReview(n: number, prefix: string): void {
   const started = Date.now();
@@ -683,6 +731,12 @@ else if (flag('--behaviour')) {
   const prefix = option('--seed') ?? 'behaviour';
   if (prefix.startsWith('holdout')) throw new Error('holdout seeds are reserved for pre-registered measurements');
   runBehaviour(countArg(args[0], 2000), prefix);
+}
+else if (flag('--stakes')) {
+  const series = option('--seed') ?? 'stakes-r1';
+  if (series.startsWith('holdout')) throw new Error('holdout seeds are reserved for pre-registered measurements');
+  if (flag('--flips')) runFlips(series, countArg(option('--matches'), 60));
+  else runStakes(series, countArg(option('--matches'), 60), flag('--record'));
 }
 else if (flag('--review')) runReview(countArg(args[0], 200), option('--seed') ?? 'review');
 else if (flag('--ligu')) {

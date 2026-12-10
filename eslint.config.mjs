@@ -83,8 +83,8 @@ const TILE_NAMES = [
 // 44 pt on native, through hitSlop where it is drawn smaller (a full-screen scrim, style={styles.scrim}, needs none).
 const OWNED = [
   'apps/mobile/src/components/table/**/*.tsx',
-  ...listed(...['Tile', 'TableParts', 'SeatMotion', 'PuzzleView', 'Celebrations'].map((f) => `apps/mobile/src/components/${f}.tsx`)),
-  ...listed(...['TableScreen', 'HomeScreen', 'OnlineScreen', 'LobbyScreen', 'PuzzleScreens', 'DrillScreen'].map((f) => `apps/mobile/src/screens/${f}.tsx`)),
+  ...listed(...['Tile', 'TableParts', 'SeatMotion', 'PuzzleView', 'Celebrations', 'puzzles/TurnTableView'].map((f) => `apps/mobile/src/components/${f}.tsx`)),
+  ...listed(...['TableScreen', 'HomeScreen', 'OnlineScreen', 'LobbyScreen', 'PuzzleScreens', 'DrillScreen', 'MistakeDrillScreen'].map((f) => `apps/mobile/src/screens/${f}.tsx`)),
 ];
 const OWNED_CONTROLS = [
   {
@@ -124,6 +124,7 @@ const KEY_FILES = listed(
     'screens/FairnessScreen.tsx',
     'screens/LearnScreen.tsx',
     'screens/DrillScreen.tsx',
+    'screens/MistakeDrillScreen.tsx',
     'screens/PuzzleScreens.tsx',
     'screens/AvatarGallery.tsx',
     'components/TableParts.tsx',
@@ -133,6 +134,7 @@ const KEY_FILES = listed(
     'components/puzzles/ClaimPuzzleView.tsx',
     'components/puzzles/ValuePuzzleView.tsx',
     'components/puzzles/RatingPill.tsx',
+    'components/puzzles/TurnTableView.tsx',
     'logic/puzzle.ts',
     'screens/HomeScreen.tsx',
     'components/table/ActionBar.tsx',

@@ -27,6 +27,7 @@ import { LobbyScreen } from './src/screens/LobbyScreen';
 import { TableScreen } from './src/screens/TableScreen';
 import { LearnScreen, LessonScreen } from './src/screens/LearnScreen';
 import { DrillScreen } from './src/screens/DrillScreen';
+import { MistakeDrillScreen } from './src/screens/MistakeDrillScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { ClubScreen, ClubsScreen } from './src/screens/ClubsScreen';
 import { ReviewScreen } from './src/screens/ReviewScreen';
@@ -82,6 +83,8 @@ function Router() {
       return <LessonScreen id={screen.id} />;
     case 'drill':
       return <DrillScreen kind={screen.kind} />;
+    case 'mistakes':
+      return <MistakeDrillScreen />;
     case 'settings':
       return <SettingsScreen />;
     default:

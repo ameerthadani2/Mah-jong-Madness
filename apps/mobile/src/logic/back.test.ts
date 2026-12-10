@@ -20,6 +20,9 @@ describe('hardware Back', () => {
 
   it('pops an ordinary screen, and a table screen that has no table', () => {
     expect(hardwareBackPlan(stack('home', 'learn'), false)).toBe('pop');
+    // Learn's sub-screens go back to Learn, with or without a table open behind them.
+    expect(hardwareBackPlan(stack('home', 'learn', 'mistakes'), false)).toBe('pop');
+    expect(hardwareBackPlan(stack('home', 'table', 'learn', 'mistakes'), true)).toBe('pop');
     expect(hardwareBackPlan(stack('home', 'table'), false)).toBe('pop');
   });
 

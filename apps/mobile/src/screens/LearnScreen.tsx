@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Text } from '../components/Text';
 import { kindInfo, kindsFromString, LESSON_TRACKS, LESSONS, type Lesson, type LessonStep } from '@mjm/engine';
 import { useApp } from '../app-state';
-import { effectiveStreak } from '../storage';
+import { effectiveStreak, storage, todayKey } from '../storage';
+import { due } from '../logic/keptMistakes';
 import { rollingAccuracy } from '../logic/accuracy';
 import { lessonAnswers, lessonComplete } from '../logic/lesson';
 import { groupByTrack, learnSummary, nextLesson, timedLessons, trackTitle, type TrackGroup } from '../logic/learn';
@@ -59,6 +60,20 @@ export function LearnScreen() {
   const summary = learnSummary(lessons, LESSON_TRACKS, done);
   const first = summary.startId ? lessons.find((l) => l.id === summary.startId) : undefined;
   const reviewAcc = rollingAccuracy(app.progress.reviewAccuracies);
+  // The kept mistakes (logic/keptMistakes.ts): how many there are and how many are due today, once read.
+  const [kept, setKept] = useState<{ total: number; due: number } | null>(null);
+  useEffect(() => {
+    let live = true;
+    const today = todayKey();
+    void storage.loadKeptMistakes(today).then((l) => {
+      if (live) setKept({ total: l.length, due: due(l, today).length });
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  // Shown once a review has been opened on this phone, or while the list holds anything.
+  const showKept = kept !== null && (kept.total > 0 || app.progress.reviewedHands.length > 0);
   return (
     <ScrollView contentContainerStyle={[styles.wrap, { padding: pad }]}>
       <ScreenHeader title={t('learn.title')} onBack={app.back} backTestID="back" right={<Pill text={t('learn.lessonsCount', { done: summary.done, total: summary.total })} icon="book" tone="gold" />} />
@@ -93,6 +108,21 @@ export function LearnScreen() {
         <DrillCard w={drillW} icon="bolt" tint={colors.danger} title={t('learn.rush.title')} text={t('learn.rush.text')} stat={t('learn.rush.stat', { best: app.progress.rushBest, runs: app.progress.rushRuns })} statIcon="trophy" cta={t('learn.rush.cta')} kind="danger" onPress={() => app.go({ name: 'rush' })} />
         <DrillCard w={drillW} icon="target" tint={colors.cta} title={t('learn.discard.title')} text={t('learn.discard.text')} stat={acc === null ? t('learn.discard.none') : t('learn.discard.stat', { pct: acc, n: app.progress.drillsPlayed })} statIcon="check" cta={t('learn.discard.cta')} kind="primary" onPress={() => app.go({ name: 'drill', kind: 'discard' })} />
         <DrillCard w={drillW} icon="magnifier" tint={colors.info} title={t('learn.waits.title')} text={t('learn.waits.text')} cta={t('learn.waits.cta')} kind="secondary" onPress={() => app.go({ name: 'drill', kind: 'waits' })} />
+        {showKept && (
+          <DrillCard
+            w={drillW}
+            icon="pencil"
+            tint={colors.premium}
+            title={t('learn.mistakes.title')}
+            text={t('learn.mistakes.card')}
+            stat={kept.due > 0 ? t('learn.mistakes.due', { count: kept.due }) : t('learn.mistakes.noneDue')}
+            statIcon="clock"
+            statTone={kept.due > 0 ? 'gold' : 'neutral'}
+            cta={t('learn.mistakes.cta')}
+            kind="secondary"
+            onPress={() => app.go({ name: 'mistakes' })}
+          />
+        )}
       </View>
       <Row style={{ flexWrap: 'wrap', rowGap: 6 }}>
         <Pill icon="magnifier" text={reviewAcc === null ? t('learn.reviewAccNone') : t('learn.reviewAcc', { pct: reviewAcc, n: app.progress.reviewAccuracies.length })} tone={reviewAcc === null ? 'neutral' : 'ok'} />

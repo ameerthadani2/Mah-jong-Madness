@@ -300,7 +300,7 @@ export function valueText(
   const R = tileEn(p.rival);
   const Rz = tileZh(p.rival);
   const ratio = Math.round((100 * r.expectedScore!) / a.expectedScore!);
-  let en = `Throwing ${A} leaves ${a.acceptance} winning tiles worth ${fmt1(a.expectedTai!)} 台 a win on average (up to ${a.bestTai} 台). Throwing ${R} leaves ${r.acceptance}, worth ${fmt1(r.expectedTai!)} 台 on average (up to ${r.bestTai} 台).`;
+  let en = `Throwing ${A} leaves ${a.acceptance} winning ${a.acceptance === 1 ? 'tile' : 'tiles'} worth ${fmt1(a.expectedTai!)} 台 a win on average (up to ${a.bestTai} 台). Throwing ${R} leaves ${r.acceptance}, worth ${fmt1(r.expectedTai!)} 台 on average (up to ${r.bestTai} 台).`;
   let zh = `打${Az}聽 ${a.acceptance} 張，平均每次胡 ${fmt1(a.expectedTai!)} 台（最多 ${a.bestTai} 台）；打${Rz}聽 ${r.acceptance} 張，平均 ${fmt1(r.expectedTai!)} 台（最多 ${r.bestTai} 台）。`;
   if (reasonKey === 'puzzle.value.speed') {
     en += ` More winning tiles beat the bigger hand here: counting 100 points a win plus 20 a 台, ${R} is worth only ${ratio}% of ${A}.`;
@@ -324,7 +324,7 @@ export function valueText(
     }
   }
   if (chase) {
-    en += ` ${R} goes for ${chase.nameEn} (${patternNameZh(chase)}, ${chase.tai} 台), but with ${r.acceptance} winning tiles against ${a.acceptance} that is not worth it.`;
+    en += ` ${R} goes for ${chase.nameEn} (${patternNameZh(chase)}, ${chase.tai} 台), but with ${r.acceptance} winning ${r.acceptance === 1 ? 'tile' : 'tiles'} against ${a.acceptance} that is not worth it.`;
     zh += `打${Rz}是做${patternNameZh(chase)}（${chase.tai} 台），但是只聽 ${r.acceptance} 張、比 ${a.acceptance} 張少，不值得。`;
   }
   const others = p.answers.filter((k) => k !== p.answer);

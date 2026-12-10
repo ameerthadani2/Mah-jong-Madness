@@ -208,7 +208,7 @@ export function answerExplanation(p: AnyPuzzle, answer: Kind | readonly Kind[] |
       const scoreZh = ratio >= 100 ? '和最好那張一樣' : `是最好那張的${ratio}%，差不到一成`;
       return {
         reasonKey: 'puzzle.value.nearBest',
-        explanation: `Throwing ${B} is right too: it leaves ${b.acceptance} winning tiles worth ${fmt1(b.expectedTai!)} 台 a win on average (up to ${b.bestTai} 台), so its expected score is ${scoreEn}. ${best.explanation}`,
+        explanation: `Throwing ${B} is right too: it leaves ${b.acceptance} winning ${b.acceptance === 1 ? 'tile' : 'tiles'} worth ${fmt1(b.expectedTai!)} 台 a win on average (up to ${b.bestTai} 台), so its expected score is ${scoreEn}. ${best.explanation}`,
         explanationZh: `打${Bz}也算對：聽 ${b.acceptance} 張，平均每次胡 ${fmt1(b.expectedTai!)} 台（最多 ${b.bestTai} 台），期望值${scoreZh}。${best.explanationZh}`,
       };
     }

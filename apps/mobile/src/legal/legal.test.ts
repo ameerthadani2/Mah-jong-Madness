@@ -131,6 +131,16 @@ describe('terms and privacy', () => {
     for (const term of ['推播通知權杖', '你封鎖的玩家', '通知傳送', 'Expo 的推播服務', '兩項隱私選擇', '同意之前都是關閉的', '開啟或關閉使用統計與當機報告']) expect(zh, term).toContain(term);
   });
 
+  it('says exactly what the kept mistakes hold, that they stay on this phone and are sent nowhere, in both languages', () => {
+    const en = text('privacy', 'en');
+    expect(en).toMatch(/the moves it grades a mistake or a blunder on your own turn are kept on this phone/);
+    expect(en).toMatch(/your own tiles, the face-up sets, discards and flowers, how many tiles each player held, everyone’s score, the winds/);
+    expect(en).toMatch(/At most 50 are kept, each for at most 180 days\. They are not sent anywhere and are not saved to your account\./);
+    expect(en).toMatch(/Signing out does not remove them; deleting the app does\./);
+    const zh = text('privacy', 'zh-TW');
+    for (const term of ['存在這支手機上', '每家的分數和手上張數', '最多存 50 題，每題最多保存 180 天', '不會傳送到任何地方，也不會存到你的帳號', '登出不會刪除它們']) expect(zh, term).toContain(term);
+  });
+
   it('calls a club 俱樂部 everywhere in Chinese', () => {
     const all = JSON.stringify(zhTW) + text('terms', 'zh-TW') + text('privacy', 'zh-TW');
     expect(all).not.toContain('牌社');

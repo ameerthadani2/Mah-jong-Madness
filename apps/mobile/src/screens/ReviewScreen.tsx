@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { kindOf, reviewHand, type MoveGrade, type ReviewedMove } from '@mjm/engine';
+import { kindOf, reviewHand, seatViewsAt, type HandReview, type LoggedAction, type MatchSnapshot, type MoveGrade, type ReviewedMove, type RuleSet } from '@mjm/engine';
+import { addFromReview, keepable } from '../logic/keptMistakes';
+import { storage, todayKey } from '../storage';
 import { reviewAction, reviewReasonParams } from '../logic/reviewText';
 import { useApp } from '../app-state';
 import { localReviewAllowance, needsServer, serverReviewAllowance, type ReviewAllowance } from '../logic/reviewMeter';
@@ -15,7 +17,7 @@ import { Icon, type IconName } from '../components/Icons';
 import { useT } from '../i18n';
 
 /** How each grade looks; its label is `review.grade.<grade>`. */
-const GRADE_STYLE: Record<MoveGrade, { tone: 'ok' | 'gold' | 'neutral' | 'danger'; icon?: IconName }> = {
+export const GRADE_STYLE: Record<MoveGrade, { tone: 'ok' | 'gold' | 'neutral' | 'danger'; icon?: IconName }> = {
   best: { tone: 'ok', icon: 'star' },
   good: { tone: 'ok', icon: 'check' },
   // A move the lessons leave to the player's judgement, where the coach plays otherwise: neither praised nor faulted.
@@ -74,6 +76,13 @@ export function ReviewScreen() {
     app.setProgress((p) => (p.reviewedHands.includes(key) ? p : { ...p, reviewedHands: [...p.reviewedHands.slice(-199), key], reviewAccuracies: [...p.reviewAccuracies.slice(-19), review.accuracy] }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [review?.accuracy]);
+
+  // Keep the player's own discard-turn mistakes of this hand, to be asked again later. Only a review that exists is
+  // read, so only a hand the allowance let the player open is kept. Every value read is frozen at mount.
+  useEffect(() => {
+    if (!review || !audit || !snapshot || !rules) return;
+    void keepMistakes(review, { matchId: audit.matchId, hand: audit.handNumber, seed: audit.seed, log: audit.log, snapshot, rules, seat });
+  }, [review, audit, snapshot, rules, seat]);
 
   if (!allowance) {
     return (
@@ -144,6 +153,32 @@ export function ReviewScreen() {
         ))}
     </ScrollView>
   );
+}
+
+/**
+ * Add the keepable moves of a reviewed hand, each with the seat's view just before it, to the kept mistakes on this
+ * phone (logic/keptMistakes.ts), dated today. Best-effort: a move already kept is not added again, nothing is written
+ * when nothing is new, and a failure to read, replay or write leaves the list as it was and the review as it is.
+ */
+async function keepMistakes(
+  review: HandReview,
+  hand: { matchId: string; hand: number; seed: string; log: readonly LoggedAction[]; snapshot: MatchSnapshot; rules: RuleSet; seat: number },
+): Promise<void> {
+  try {
+    const moves = review.moves.filter(keepable);
+    if (moves.length === 0) return;
+    const today = todayKey();
+    const views = new Map(seatViewsAt(hand.snapshot, hand.seed, hand.rules, hand.log, hand.seat, moves.map((m) => m.n)).map((p) => [p.n, p.view]));
+    const candidates = moves.flatMap((move) => {
+      const view = views.get(move.n);
+      return view ? [{ move, view }] : [];
+    });
+    const list = await storage.loadKeptMistakes(today);
+    const next = addFromReview(list, { matchId: hand.matchId, hand: hand.hand, seat: hand.seat, keptOn: today }, candidates);
+    if (next !== list) await storage.saveKeptMistakes(next);
+  } catch {
+    // Kept mistakes are an extra: the review stands without them.
+  }
 }
 
 function MoveCard({ move, compact }: { move: ReviewedMove; compact?: boolean }) {

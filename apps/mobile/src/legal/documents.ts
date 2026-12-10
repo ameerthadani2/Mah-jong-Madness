@@ -147,7 +147,10 @@ const PRIVACY_EN: LegalDocument = {
     },
     {
       heading: '2. Playing offline',
-      paragraphs: ['Games against bots, lessons and puzzles run on your device. Your name, avatar, settings, progress and birth year are stored on the device and are not sent anywhere until you use an online feature.'],
+      paragraphs: [
+        'Games against bots, lessons and puzzles run on your device. Your name, avatar, settings, progress and birth year are stored on the device and are not sent anywhere until you use an online feature.',
+        'Your mistakes (in Learn): when you open a hand review, the moves it grades a mistake or a blunder on your own turn are kept on this phone so you can practise them again. Each one holds the table as you saw it at that turn (your own tiles, the face-up sets, discards and flowers, how many tiles each player held, everyone’s score, the winds, the dealer, the table’s rules and stakes, and how many tiles were left in the wall), the move you made, the review’s grade and reason, the coach’s move, which match and hand it came from, the day it was kept and the days you answered it right. At most 50 are kept, each for at most 180 days. They are not sent anywhere and are not saved to your account. Signing out does not remove them; deleting the app does.',
+      ],
     },
     {
       heading: '3. What we collect when you go online',
@@ -197,7 +200,10 @@ const PRIVACY_ZH: LegalDocument = {
     },
     {
       heading: '2. 離線遊玩',
-      paragraphs: ['與電腦對戰、課程和謎題都在你的裝置上執行。你的名稱、頭像、設定、進度和出生年份儲存在裝置上，在你使用線上功能之前不會傳送到任何地方。'],
+      paragraphs: [
+        '與電腦對戰、課程和謎題都在你的裝置上執行。你的名稱、頭像、設定、進度和出生年份儲存在裝置上，在你使用線上功能之前不會傳送到任何地方。',
+        '你的失誤（在「學習」裡）：你打開覆盤時，你自己出牌被評為失誤或大失誤的打法會存在這支手機上，讓你再練一次。每一題包含你當時看到的牌桌（你自己的牌、亮出的牌、棄牌和花牌、每家的分數和手上張數、門風與圈風、莊家、牌桌的規則與底台，以及牌牆還剩幾張）、你當時的打法、覆盤的評等與理由、教練的打法、它來自哪一場比賽的哪一手、存下的日期，以及你答對的日期。最多存 50 題，每題最多保存 180 天。這些資料不會傳送到任何地方，也不會存到你的帳號。登出不會刪除它們；刪除 App 會。',
+      ],
     },
     {
       heading: '3. 上線時我們蒐集的資料',

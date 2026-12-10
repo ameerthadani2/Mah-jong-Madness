@@ -71,5 +71,46 @@
     "nextCta": "下一課",
     "back": "回到學習"
   },
-  "cardButton": "%{action}：%{title}"
+  "cardButton": "%{action}：%{title}",
+  "turnTable": {
+    "rules": "牌桌：%{rules}",
+    "you": "你",
+    "dealer": "莊家",
+    "streak": {
+      "one": "莊家連1",
+      "other": "莊家連%{count}"
+    },
+    "wall": {
+      "one": "牌牆剩 1 張",
+      "other": "牌牆剩 %{count} 張"
+    },
+    "wallEmpty": "牌牆已經沒有牌了",
+    "drawnTile": "%{tile}，剛摸到的",
+    "discardHint": "打出這張牌",
+    "kong": "槓 %{tile}"
+  },
+  "mistakes": {
+    "title": "你的失誤",
+    "card": "覆盤評為失誤或大失誤的出牌，拿出來再練一次。",
+    "due": {
+      "one": "今天有 1 題要練",
+      "other": "今天有 %{count} 題要練"
+    },
+    "noneDue": "今天沒有要練的",
+    "cta": "練習",
+    "position": "第 %{n} 題，共 %{total} 題",
+    "prompt": "這是你打過的一手牌，輪到你出牌。你要怎麼打？",
+    "right": "答對了。",
+    "wrong": "這次還不對。",
+    "coachMove": "教練的打法：%{move}。",
+    "inThatHand": "你當時的打法：%{move}。",
+    "coachPrefersNow": "你打這手牌之後，教練在這裡的打法改了。現在：%{now}。當時：%{then}。",
+    "coachChanged": "教練在這手牌之後更新過，現在接受你當時的打法。這一題已經從清單移除。",
+    "stays": "這一題會留在清單上。",
+    "again": "今天答對已經記下。換一天再答對一次，這一題就會從清單移除。",
+    "retired": "已經在兩個不同的日子答對，這一題從清單移除。",
+    "empty": "目前沒有要練的。打開覆盤時，你自己出牌被評為失誤或大失誤的打法，會存到這裡。",
+    "noneToday": "今天沒有其他要練的了。今天答對的題目，會在之後的某一天再出現。",
+    "footnote": "這些題目只存在這支手機上，最多 50 題，不會存到你的帳號。每次作答都由目前的教練判斷。這裡的答題不會影響你的謎題積分。"
+  }
 }

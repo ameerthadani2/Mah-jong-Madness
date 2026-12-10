@@ -11,6 +11,7 @@ export * from './botEv';
 export * from './hints';
 export * from './lessons';
 export * from './review';
+export * from './reviewpositions';
 export * from './puzzles';
 export * from './rating';
 export * from './sha256';

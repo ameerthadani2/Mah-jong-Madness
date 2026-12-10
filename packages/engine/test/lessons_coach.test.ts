@@ -34,6 +34,8 @@ import {
   type Action,
   type GameState,
 } from '../src/index';
+import { C6_SPEC } from './fixtures/stakes-positions';
+import { rebuiltState } from './helpers/stakes';
 import { discard, setup } from './helpers/state';
 import { testLimit } from './helpers/timing';
 
@@ -74,6 +76,7 @@ const COVERED: Record<string, string> = {
   'def-fold | How dangerous each tile is': 'rates tiles as the safety ladder says',
   'def-fold | When to fold, when to push': 'never gives up a step',
   'def-endgame | The last discard': 'names the safest tile on the last discard',
+  'score-arithmetic | Worked example: one hand, two tables': 'weighs how much of the wall is left',
 };
 
 /** The table after `steps` moves of Club bots from `seed`, one action a step (as test/helpers/pin.ts plays it). */
@@ -206,6 +209,37 @@ describe('the coach as the lessons describe it', () => {
     expect(reviewDecision(s, 0, { type: 'discard', tile: s.players[0].hand.find((t) => code(kindOf(t)) === '8s')! })!.grade).toBe('choice');
     // Honours and terminals are thrown most, so it also counts a wait by how often its tiles come.
     expect(claimRate(kindFromCode('E'))).toBeGreaterThan(claimRate(kindFromCode('6s')));
+  });
+
+  it('weighs how much of the wall is left: on the stakes lesson\'s worked example (C6) at 底100/台20 it throws 4m, the bigger wait, with 60 draws left and 3m, the wider one, with 30', () => {
+    // C6 as the step states it: seat 0 sits North (the dealer is seat 1), East round.
+    const c6 = { spec: C6_SPEC, dealerSeat: 1, prevailingWind: 0 };
+    const top = (draws: number) => {
+      const s = rebuiltState(c6, { basePoints: 100, taiPoints: 20 }, draws);
+      expect(drawsLeft(s)).toBe(draws);
+      return code(rankDiscards(s, 0, 'pro')[0].kind);
+    };
+    // The step's own sentence, in both languages: each tile it names is the coach's top discard at its draws count.
+    const st = LESSONS.find((l) => l.id === 'score-arithmetic')!.steps.find((x) => x.title === 'Worked example: one hand, two tables')!;
+    const en = /the coach throws (\w+) with (\d+) draws left, and (\w+) with (\d+)/.exec(st.body);
+    const zh = /還能摸 (\d+) 張時教練打 (\w+)，剩 (\d+) 張時打 (\w+)/.exec(st.bodyZh);
+    expect(en, st.body).not.toBeNull();
+    expect(zh, st.bodyZh).not.toBeNull();
+    const pairsEn = [
+      [Number(en![2]), en![1]],
+      [Number(en![4]), en![3]],
+    ];
+    const pairsZh = [
+      [Number(zh![1]), zh![2]],
+      [Number(zh![3]), zh![4]],
+    ];
+    expect(pairsZh).toEqual(pairsEn);
+    // The step contrasts two tiles: the bigger wait early, the wider one late.
+    expect(pairsEn.map((p) => p[1])).toEqual(['4m', '3m']);
+    for (const [draws, tile] of pairsEn) expect(top(draws as number), `${draws} draws left`).toBe(tile);
+    // Where the coach changes its mind on this hand: 4m from 41 draws left, 3m at 40 or fewer.
+    expect(top(41)).toBe('4m');
+    expect(top(40)).toBe('3m');
   });
 
   it('does not weigh 台 against speed before it is ready: a value-honour pair and a guest-wind pair rank alike on speed and win chance, and 台 enters only the tie-breaks of an honour discard', () => {

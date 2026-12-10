@@ -305,6 +305,11 @@ export const REVIEW_REASON_KEYS = {
     en: '%{actualName} leaves you %{shantenActual} from ready; %{bestName} would leave you %{shantenBest}.',
     'zh-TW': '打 %{actualName} 之後差 %{shantenActual} 張聽牌；打 %{bestName} 則差 %{shantenBest} 張。',
   },
+  // The same when the coach's tile leaves the hand ready (0 from ready): the line says so, not "would leave you 0".
+  'review.discard.worseShantenReady': {
+    en: '%{actualName} leaves you %{shantenActual} from ready; %{bestName} would have left you ready.',
+    'zh-TW': '打 %{actualName} 之後差 %{shantenActual} 張聽牌；打 %{bestName} 就聽牌了。',
+  },
   // A step back, two or more from ready against a player who looks ready, that the lessons do not call a fold: the
   // coach's tile was about as safe (within REVIEW_DANGER_GAP), or another tile was clearly safer still.
   'review.discard.foldNoGain': {
@@ -327,6 +332,11 @@ export const REVIEW_REASON_KEYS = {
   'review.call.worseShanten': {
     en: 'Calling was right, but a different call would have left you %{shantenBest} from ready instead of %{shantenActual}.',
     'zh-TW': '吃碰是對的，但換一種吃碰法會差 %{shantenBest} 張聽牌，而不是差 %{shantenActual} 張。',
+  },
+  // The same when the other call leaves the hand ready.
+  'review.call.worseShantenReady': {
+    en: 'Calling was right, but a different call would have left you ready instead of %{shantenActual} from ready.',
+    'zh-TW': '吃碰是對的，但換一種吃碰法就聽牌了，而不是差 %{shantenActual} 張。',
   },
   'review.call.shouldCall': { en: 'A %{claimName} would have brought you closer to ready.', 'zh-TW': '%{claimZh}這張本來能讓你更接近聽牌。' },
   'review.call.closerConcealed': {
@@ -885,7 +895,7 @@ function gradeMove(s: GameState, seat: number, actual: Action, n: number): Revie
     else if (dDist === 0) key = 'review.discard.lessAcceptance';
     else if (foldMiss && Math.abs(top.danger - mine.danger) < REVIEW_DANGER_GAP) key = 'review.discard.foldNoGain';
     else if (foldMiss && top.danger - mine.danger >= REVIEW_DANGER_GAP) key = 'review.discard.foldNotSafest';
-    else key = 'review.discard.worseShanten';
+    else key = top.shanten === 0 ? 'review.discard.worseShantenReady' : 'review.discard.worseShanten';
     return {
       n,
       phase: s.phase,
@@ -927,7 +937,7 @@ function gradeMove(s: GameState, seat: number, actual: Action, n: number): Revie
       const mineAfter = shantenAfterClaim(s, seat, actual);
       const bestAfter = shantenAfterClaim(s, seat, best!);
       if (mineAfter <= bestAfter) return move('good', 'review.call.otherCallSame', best, { shantenActual: mineAfter, shantenBest: bestAfter });
-      return move('inaccuracy', 'review.call.worseShanten', best, { shantenActual: mineAfter, shantenBest: bestAfter });
+      return move('inaccuracy', bestAfter === 0 ? 'review.call.worseShantenReady' : 'review.call.worseShanten', best, { shantenActual: mineAfter, shantenBest: bestAfter });
     }
     const concealed = s.players[seat].melds.every((m) => m.concealed);
     if (actualIsPass) return move('inaccuracy', 'review.call.shouldCall', best, claimNames(best!.type));

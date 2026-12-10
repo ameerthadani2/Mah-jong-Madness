@@ -12,7 +12,11 @@ import {
   valuePuzzle,
   type DiscardPuzzle,
   type PuzzleExplanation,
+  type TaiItem,
+  type ValueOption,
+  type ValuePuzzle,
 } from '../src/index';
+import { valueText } from '../src/puzzlevalue';
 
 // A puzzle accepts every answer about as good as the best, and its own explanation is written for one
 // of them. Before 18 November 2026 a player who chose another right answer read that one explanation:
@@ -197,6 +201,51 @@ describe('claim and defence explanations say only what is true of the hand', () 
       }
     }
     expect(ones).toBeGreaterThan(20);
+  });
+
+  it('value explanations use the singular for one tile', () => {
+    // Built options, since no generated value puzzle has kept a single winning tile so far.
+    const opt = (kind: number, acceptance: number, expectedScore: number, accepted: boolean): ValueOption => ({ kind, ready: true, waits: [kind], acceptance, expectedTai: 2, bestTai: 3, expectedScore, items: [], accepted });
+    const one = (x: PuzzleExplanation) => {
+      expect(x.explanation).toContain('1 winning tile ');
+      expect(x.explanation).not.toContain('1 winning tiles');
+    };
+    // (a) The answer keeps one winning tile.
+    const a = { answer: 0, answers: [0], rival: 1, options: [opt(0, 1, 1000, true), opt(1, 3, 500, false)], patternEn: '', patternZh: '', patternTai: 0 };
+    one(valueText(a, 'puzzle.value.moreTai'));
+    // (b) The rival keeps one winning tile and chases a pattern, against an answer keeping two.
+    const chase: TaiItem = { key: 'full_flush', nameEn: 'a full flush', nameZh: '清一色', tai: 8 };
+    const b = { ...a, options: [opt(0, 2, 1000, true), opt(1, 1, 500, false)] };
+    const xb = valueText(b, 'puzzle.value.speed', chase);
+    expect(xb.explanation).toContain('with 1 winning tile against 2');
+    one(xb);
+    // (c) Another accepted discard keeps one winning tile.
+    const c: ValuePuzzle = {
+      type: 'value',
+      seed: 'singular',
+      difficulty: 2,
+      hand: [],
+      melds: [],
+      dealerSeat: 0,
+      prevailingWind: 0,
+      seatWind: 27,
+      bestShanten: 0,
+      options: [opt(0, 3, 1000, true), opt(2, 1, 950, true), opt(1, 4, 500, false)],
+      answers: [0, 2],
+      answer: 0,
+      rival: 1,
+      patternKey: '',
+      patternEn: '',
+      patternZh: '',
+      patternTai: 0,
+      reasonKey: 'puzzle.value.moreTai',
+      explanation: '',
+      explanationZh: '',
+    };
+    const xc = answerExplanation(c, 2)!;
+    expect(xc.reasonKey).toBe('puzzle.value.nearBest');
+    expect(xc.explanation).toMatch(/^Throwing .* is right too: it leaves 1 winning tile worth/);
+    one(xc);
   });
 
   it('a defence explanation says another tile would leave more useful tiles only when it leaves more than the tile explained', () => {

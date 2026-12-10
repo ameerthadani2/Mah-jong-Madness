@@ -18,7 +18,9 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
   },
 }));
 
+import { legalActions, newGame, viewFor } from '@mjm/engine';
 import { storage } from './storage';
+import type { KeptMistake } from './logic/keptMistakes';
 
 const KEY = 'mjm.activeSession';
 
@@ -131,6 +133,59 @@ describe('the red hands kept apart from the records', () => {
     expect(await storage.loadRedHands()).toEqual([good]);
     stored.set('mjm.redHands', '[{');
     expect(await storage.loadRedHands()).toEqual([]);
+  });
+});
+
+describe('the kept mistakes', () => {
+  const KEY_K = 'mjm.keptMistakes';
+  const TODAY = '2026-12-09';
+  // The dealer's first discard turn: seat 0's own view, and a discard it could make.
+  const table = newGame('kept-storage');
+  const actual = legalActions(table, 0).find((a) => a.type === 'discard')!;
+  const kept = (id: string, keptOn = TODAY): KeptMistake => ({
+    v: 1,
+    id,
+    keptOn,
+    view: viewFor(table, 0),
+    seat: 0,
+    actual,
+    firstGrade: 'mistake',
+    firstReasonKey: 'review.discard.slower',
+    firstReasonParams: { actual: '1m' },
+    firstBest: actual,
+    rightOn: [],
+  });
+  beforeEach(() => {
+    stored.clear();
+    Object.assign(failing, { set: false, remove: false, delayMs: 0 });
+  });
+
+  it('are written under their own key and read back, damaged and old entries left out', async () => {
+    expect(table.phase).toBe('discard');
+    const list = [kept('m-1:0:3')];
+    expect(await storage.saveKeptMistakes(list)).toBe(true);
+    expect(JSON.parse(stored.get(KEY_K)!)).toEqual(list);
+    expect(await storage.loadKeptMistakes(TODAY)).toEqual(list);
+    stored.set(KEY_K, JSON.stringify([...list, { ...kept('m-2:0:3'), v: 2 }, kept('m-3:0:3', '2026-01-01'), { junk: true }]));
+    expect(await storage.loadKeptMistakes(TODAY)).toEqual(list);
+    stored.set(KEY_K, '[{');
+    expect(await storage.loadKeptMistakes(TODAY)).toEqual([]);
+    stored.delete(KEY_K);
+    expect(await storage.loadKeptMistakes(TODAY)).toEqual([]);
+  });
+
+  it('a failed write returns false and changes neither the stored list nor the one in memory', async () => {
+    const old = [kept('m-1:0:3')];
+    await storage.saveKeptMistakes(old);
+    const before = stored.get(KEY_K);
+    const next = Object.freeze([...old, kept('m-2:0:5')]);
+    const copy = JSON.stringify(next);
+    failing.set = true;
+    expect(await storage.saveKeptMistakes(next)).toBe(false);
+    failing.set = false;
+    expect(stored.get(KEY_K)).toBe(before);
+    expect(JSON.stringify(next)).toBe(copy);
+    expect(await storage.loadKeptMistakes(TODAY)).toEqual(old);
   });
 });
 
