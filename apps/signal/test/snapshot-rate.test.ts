@@ -17,6 +17,7 @@ function fakeRegistry() {
   const rooms = {
     onTableChange: (cb: (room: string) => void) => (changes.add(cb), () => changes.delete(cb)),
     onRoomEvent: (cb: (ev: RoomEvent) => void) => (events.add(cb), () => events.delete(cb)),
+    setResultGate: () => () => undefined,
     hostedTable: (code: string) => (code === 'TABLE1' ? host : undefined),
     hostedRooms: () => ['TABLE1'],
     clubOf: () => undefined,

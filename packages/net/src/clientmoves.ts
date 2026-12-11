@@ -15,8 +15,9 @@ export interface MoveJudge {
   gapVerdicts: Array<{ at: number; ok: boolean }>;
   ownAbsences: number[];
   /**
-   * When this device last sent its share for the hand in this run of the app (its clock, and the run of its clock and the
-   * link it went over), or null: the deal, and so the seat's clock in the hand, came after it (`judgeFrom`).
+   * When this device last sent its share for the hand in this run of the app, or joined a link a commit request for the
+   * hand then came on (its clock, and the run of its clock and the link), or null: the deal, and so the seat's clock in
+   * the hand, came after it (`judgeFrom`).
    */
   dealAfter?: { at: number; run: string; seg: number; epoch: number } | null;
 }
@@ -437,7 +438,8 @@ function judgeFrom(j: MoveJudge, play: PlayRecord, n: number, rules: RuleSet, an
     return era > 0 && !fixed ? 'unanchored' : 'ok';
   }
   const from: GapStart | null = a ? (typeof a.now === 'number' ? { at: a.at, now: a.now, epoch: a.epoch, era: a.era ?? 0 } : null) : (play.before ?? null);
-  // With no frame of the hand before the move, the deal came after this device sent its share for it (`dealAfter`).
+  // With no frame of the hand before the move, the deal came after this device sent its share for it, or joined a link a
+  // commit request for it came on (`dealAfter`).
   const dealAfter = a ? null : (j.dealAfter ?? null);
   const startAt = a ? a.at : (play.before?.at ?? dealAfter?.at);
   // The seat's first frame of the match came after the move: this device was not at the table yet.
@@ -452,7 +454,9 @@ function judgeFrom(j: MoveJudge, play: PlayRecord, n: number, rules: RuleSet, an
   const own = j.ownAbsences.some((e) => e >= since && e < (b as SeenState).epoch);
   // The seat's first move of a hand dealt after this device sent its share needed a whole clock (the turn clock and the
   // full bank every deal starts with) after the share went out, on this device's own clock: the host cannot have dealt
-  // before it had the share, nor timed the seat out before its clock had run. Only within one run of the app and of its clock.
+  // before it had the share, nor timed the seat out before its clock had run. The same from the join of a link a commit
+  // request for the hand came on: the host deals only after every commit request it sends for the hand, and sends one on a
+  // link only after this device joined it. Only within one run of the app and of its clock.
   if (!own && dealAfter && b.run === dealAfter.run && (b.seg ?? 0) === dealAfter.seg) {
     const whole = (rules.turnSeconds + rules.timeBankSeconds) * 1000;
     if (b.at < dealAfter.at + whole * (1 - DRIFT_RATE) - CLOCK_SLACK_MS) verdict = 'downEarly';

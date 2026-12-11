@@ -231,6 +231,12 @@ export abstract class RoomTables extends RoomCore {
       isController: this.controllersOf(room),
       // The user id in a table join is the account the socket's session proved (`bindUser`), never the client's claim: an account may take its own seat back without the rejoin token.
       verifiedUserIds: true,
+      // A hand's result goes out once the snapshot of the table at that point is written (`setResultGate`, persist.ts).
+      holdResult: (release) => {
+        const gate = this.resultGate;
+        if (gate) gate(room.code, release);
+        else release();
+      },
     });
     host.onEvent((event) => {
       // While a human holds a seat (connected or not) the table lives 15 minutes past its last activity.

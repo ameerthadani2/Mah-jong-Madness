@@ -197,28 +197,60 @@ export abstract class ClientAudit extends ClientWatch {
     // A record restored after an app restart may lack the last thing the app did: if it holds no
     // note of the attempt that was dealt, this client cannot say whether its share was used.
     const rec = this.recordFor(h);
-    const forgot = this.lapseHand === h && !stoodIn && !rec?.attempts.some((a) => a.n === audit.ceremonyAttempts);
+    // (Not when this run, holding the seat, was sent the set with another device's commitment for it, or waited for the deal
+    // two ceremony windows: `setHereRun`, `seatedRun`.)
+    const forgot = this.lapseHand === h && !stoodIn && !rec?.attempts.some((a) => a.n === audit.ceremonyAttempts) && this.setHereRun !== h && this.seatedRun !== h;
     const tookPart = (this.commitHand === h && !forgot) || stoodIn;
     const joined = !tookPart && this.joinedHand === h;
     if (joined) caveats.push(AUDIT_CAVEATS.joined);
     else if (forgot) caveats.push(AUDIT_CAVEATS.appRestart);
     else if (!tookPart) failures.push('Host never asked this seat to commit');
-    // A hand this device came to part-way: it did not watch the moves the log credits to the seat before the first state it
-    // was shown there. Like the moves of a hand it missed, they keep the end of the match from being shown as verified.
-    const beforeJoin = joined && me !== null && movedBefore(audit.log, me, firstShown(this.plays.find((p) => p.hand === h)));
+    // A hand this device came to part-way, or whose deal a restarted app holds no record of, or that the table stood in for
+    // while this device's ledger did not hold it from the deal (it was told so only once back, say, with no record of the
+    // hand): it did not watch the moves the log credits to the seat before the first state it was shown there. Like the
+    // moves of a hand it missed, they keep the end of the match from being shown as verified.
+    const play0 = this.plays.find((p) => p.hand === h);
+    const heldFromDeal = play0 !== undefined && (play0.ledgerFrom === 0 || (play0.vouched ?? []).some((v) => v.from === 0));
+    const beforeJoin = (joined || forgot || (stoodIn && !heldFromDeal)) && me !== null && movedBefore(audit.log, me, firstShown(play0));
+    // Such a restarted app that holds the whole of what this device sent (the app's journal vouched for its record,
+    // `journalWhole`), with nothing of the hand on record (no state shown, no move sent, no stretch another device held) and
+    // no word of another device since: every move this device sent in the hand is on record, so a move the log credits to
+    // the player that it does not hold was never made here, and an honest host takes a move as the player's own only from a
+    // device that holds the seat (another one it names: a seat-taken notice, a welcome that says so). Held from the deal.
+    if (forgot && this.journalWhole && !this.elsewhereOpen) {
+      const play = this.plays.find((p) => p.hand === h);
+      if (!play) this.playFor(h).ledgerFrom = 0;
+      else if (play.ledgerFrom === null && play.seen.length === 0 && play.sent.length === 0 && !play.otherDevice) play.ledgerFrom = 0;
+    }
 
     // 4. Our own share.
     if (tookPart && stoodIn) caveats.push(AUDIT_CAVEATS.standIn);
     else if (tookPart && this.secret) {
       const mine = commitsOk ? audit.commits.find((c) => c.seat === me) : undefined;
-      if (!mine || mine.hash !== commitFor(this.secret)) failures.push('Host altered my commitment');
+      const commitBad = !mine || mine.hash !== commitFor(this.secret);
       const myReveal = revealsOk ? audit.reveals.find((r) => r.seat === me) : undefined;
-      if (!myReveal || myReveal.secret !== this.secret) failures.push('Host altered my secret');
+      const secretBad = !myReveal || myReveal.secret !== this.secret;
+      // The server said another device held the seat while this device's share could still be refused: the deal may use
+      // a share made there (another commitment for the seat, and its secret), as an honest host does when the takeover
+      // came before this device's commitment.
+      if (commitBad && this.shareElsewhere(h, audit.ceremonyAttempts)) caveats.push(AUDIT_CAVEATS.shareElsewhere);
+      else {
+        if (commitBad) failures.push('Host altered my commitment');
+        if (secretBad) failures.push('Host altered my secret');
+      }
     }
 
     // 5. The commitments we were shown before revealing (only our own share depended on them).
     if (forgot) {
       // Whatever set this client holds belongs to an attempt before the one that was dealt.
+    } else if (this.laterSetHeldBack(h, audit, commitsOk)) {
+      // Dealt from a later attempt's set, which holds another device's share for this seat, a ceremony window or more after
+      // this device held the seat again (see `laterSetHeldBack`).
+      if (!failures.includes('Host altered my commitment')) failures.push('Host altered my commitment');
+    } else if (this.setOfOtherAttempt(h, audit, commitsOk)) {
+      // The set of an earlier attempt, and the seat was opened on another device after it came: a later attempt was
+      // agreed there (see `setOfOtherAttempt`).
+      if (!caveats.includes(AUDIT_CAVEATS.shareElsewhere)) caveats.push(AUDIT_CAVEATS.shareElsewhere);
     } else if (this.setFor(h)) {
       for (const c of this.setFor(h) ?? []) {
         const a = commitsOk ? audit.commits.find((x) => x.seat === c.seat) : undefined;
@@ -226,7 +258,10 @@ export abstract class ClientAudit extends ClientWatch {
       }
     } else if (tookPart && !stoodIn) {
       if (this.lapseHand === h) caveats.push(AUDIT_CAVEATS.appRestart);
-      else failures.push('The commitments for this hand never arrived');
+      // (Published to the device that held the seat then: see step 4.)
+      else if (this.shareElsewhere(h, audit.ceremonyAttempts)) {
+        if (!caveats.includes(AUDIT_CAVEATS.shareElsewhere)) caveats.push(AUDIT_CAVEATS.shareElsewhere);
+      } else failures.push('The commitments for this hand never arrived');
     }
 
     // 6. Reveals, seed and replay.
@@ -275,6 +310,8 @@ export abstract class ClientAudit extends ClientWatch {
     if (notes.inFlight) caveats.push(AUDIT_CAVEATS.inFlight);
     if (notes.lateCopy) caveats.push(AUDIT_CAVEATS.lateCopy);
     if (notes.noAnswer) caveats.push(AUDIT_CAVEATS.noAnswer);
+    // (A ping sent while this device waited for the deal went unanswered: the waits that fail a held deal could not run.)
+    if (this.hushed.includes(h)) caveats.push(AUDIT_CAVEATS.waitUnanswered);
     if (notes.otherDevice) caveats.push(AUDIT_CAVEATS.otherDevice);
     if (notes.journalLost) caveats.push(AUDIT_CAVEATS.journalLost);
     // An app restart around the deal: this device cannot say it watched all of it, whatever its record now shows.
@@ -340,14 +377,81 @@ export abstract class ClientAudit extends ClientWatch {
     return { clockBase: this.clockBase, gapVerdicts: this.gapVerdicts, ownAbsences: this.ownAbsences, dealAfter: this.shareSent(h) };
   }
 
-  /** When this device last sent its share for hand `h` in this run of the app, and over which link (null: it sent none). */
+  /**
+   * The latest point in this run of the app the deal of hand `h` came after, on this device's clock, and over which link
+   * (null: none): when this device last sent its share for the hand, or joined a link a commit request for it then came on
+   * (`AttemptRecord.askedAt`: the host deals only after every commit request it sends for the hand).
+   */
   private shareSent(h: number): MoveJudge['dealAfter'] {
     let out: MoveJudge['dealAfter'] = null;
     for (const x of this.recordFor(h)?.attempts ?? []) {
+      if (typeof x.askedAt === 'number' && x.askedRun === this.runId && isInt(x.askedSeg) && isInt(x.askedEpoch) && (!out || x.askedAt > out.at)) out = { at: x.askedAt, run: this.runId, seg: x.askedSeg, epoch: x.askedEpoch };
       if (!x.revealed || typeof x.revealedAt !== 'number' || x.revealedRun !== this.runId || !isInt(x.revealedSeg) || !isInt(x.revealedEpoch)) continue;
       if (!out || x.revealedAt > out.at) out = { at: x.revealedAt, run: this.runId, seg: x.revealedSeg, epoch: x.revealedEpoch };
     }
     return out;
+  }
+
+  /**
+   * Whether the share the deal of hand `h` (dealt in attempt `dealt`) used for this seat may have been made on another
+   * device: the last attempt at or before the dealt one that this device committed in is marked (the server said another
+   * device held the seat after that commitment and before the deal reached this device, `AttemptRecord.elsewhere`), and
+   * either a later attempt was dealt (this device was asked to commit to none after it), or this device neither revealed in
+   * the dealt attempt nor holds a set of its commitments with its own in it: an honest host deals from this device's share
+   * once it has the secret, and holds its commitment in the set it publishes once it took it.
+   */
+  private shareElsewhere(h: number, dealt: unknown): boolean {
+    if (!isInt(dealt)) return false;
+    const last = (this.recordFor(h)?.attempts ?? []).filter((a) => a.n <= dealt && a.committed).pop();
+    if (!last?.elsewhere) return false;
+    // Seated here again after the mark and sent the set that holds the other share: this device revealed nothing against
+    // it, so an honest table could not deal from it (`AttemptRecord.setHere`).
+    if (last.setHere) return false;
+    // Seated here again, and still waiting for the deal two ceremony windows later: the dealt attempt began while this
+    // device held the seat, and an honest table asks the seat's holder to commit (`AttemptRecord.seated`).
+    if (dealt > last.n) return (last.seated ?? 0) < 2;
+    // Seated here again, and still waiting one window later: the other device's share was not all the deal waited for.
+    if ((last.seated ?? 0) >= 1) return false;
+    const held = this.setFor(h)?.find((c) => c.seat === this.state.seat);
+    return !last.revealed && (!held || !this.secret || held.hash !== commitFor(this.secret));
+  }
+
+  /**
+   * Whether hand `h` was dealt from the set of a later attempt this client holds (`CommitSetRecord.later`: agreed while
+   * another device held the seat, with that device's commitment for it), after this device, seated again since the
+   * notice, waited for the deal a ceremony window or more (`seated`). An honest host sends a later attempt's set to this
+   * device only while the seat has not revealed in that attempt: behind the welcome (`TableHost.onJoin`), or when the
+   * commit step, holding the other device's commitment, ends after this device took the seat back. Then no other device
+   * can reveal for the seat (the host takes a secret only from the link that seats it), and this device reveals nothing
+   * against the set, so the table cannot deal from it: at the end of the reveal step it gives up on the attempt, and asks
+   * this device to commit to the next, or tells it of the share it made for the seat (either drops the set). The deal is
+   * judged only after the wait of one ceremony window, as for the attempt under way when this device was seated again
+   * (`shareElsewhere`): within it the hand stays amber. The deal used every commitment of the set, so it is that attempt's.
+   */
+  private laterSetHeldBack(h: number, audit: Audit, commitsOk: boolean): boolean {
+    const set = this.setRecord(h);
+    if (!set?.later || (set.seated ?? 0) < 1 || !commitsOk) return false;
+    return audit.commits.length === set.commits.length && set.commits.every((c) => audit.commits.some((a) => a.seat === c.seat && a.hash === c.hash));
+  }
+
+  /**
+   * Whether the commitment set this client holds for the hand of `audit` is that of an earlier attempt than the one dealt,
+   * which an honest table agreed with another device: the set names its attempt (`CommitSetRecord.attempt`), below the
+   * audit's count; after the set came the server said another device held the seat, before the deal reached this device
+   * (`away`), and this device, seated again, did not wait for the deal two ceremony windows (`seated`: an honest host
+   * asks the seat's holder to commit to an attempt it begins); and the deal used a share for the seat that is not this
+   * device's (an honest host never uses a share from one attempt in another). An honest host asks a seat's holder to
+   * commit to each attempt, or tells it of the share it made for the seat (`stand_in`, on its return too), and either
+   * drops the set this client holds; it tells a device that held the seat elsewhere nothing of an attempt that device
+   * committed to. The restarts are still held to the accounting (`checkAccounting`), and the hand is amber: restarted, and
+   * a share made elsewhere.
+   */
+  private setOfOtherAttempt(h: number, audit: Audit, commitsOk: boolean): boolean {
+    const set = this.setRecord(h);
+    if (!set || !set.away || (set.seated ?? 0) >= 2 || !isInt(set.attempt) || !isInt(audit.ceremonyAttempts) || set.attempt >= audit.ceremonyAttempts) return false;
+    if (!commitsOk) return false;
+    const mine = audit.commits.find((c) => c.seat === this.state.seat);
+    return !!mine && !(this.secret && mine.hash === commitFor(this.secret));
   }
 
   private checkAccounting(audit: Audit): string[] {

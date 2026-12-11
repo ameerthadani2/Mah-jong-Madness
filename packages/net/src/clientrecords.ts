@@ -106,6 +106,24 @@ export function withPassed(all: PassedClaimRecord[], h: number, found: Array<{ t
   return [...all.filter((x) => x.hand !== h), ...found.map((f) => ({ hand: h, turn: f.turn, claim: f.claim, ...(f.late ? { late: true } : {}) }))].sort((a, b) => a.hand - b.hand || a.turn - b.turn);
 }
 
+/**
+ * A commitment set this client was shown for a hand (`TableClient.commitSets`). `attempt`: the attempt it was published
+ * for, as this client recorded it then (absent when it held no record of the hand's attempts, and in older records).
+ * `away`: the server said another device held the seat after the set came, before the deal reached this device;
+ * `later`: the set of a later attempt, agreed while another device held the seat, and taken in place of the one held
+ * (`laterSet`): its commitment for this seat is not this device's;
+ * `seated`: while it held a set with either mark, this device, seated again since the latest seat-taken notice, waited
+ * for the deal one (1) or two (2) ceremony windows (`checkSeatedBack`).
+ */
+export interface CommitSetRecord {
+  hand: number;
+  commits: Commitment[];
+  attempt?: number;
+  away?: true;
+  later?: true;
+  seated?: 1 | 2;
+}
+
 /** What this client saw of one ceremony attempt. */
 export interface AttemptRecord {
   /** The attempt's number at this hand (1 for the first), as the host announced it. */
@@ -124,6 +142,37 @@ export interface AttemptRecord {
   revealedSeg?: number;
   /** The links (epochs) besides `revealedEpoch` it sent its secret on again, when asked again (at most `MAX_REVEAL_LINKS`). */
   revealedOn?: number[];
+  /**
+   * The server said another device held the seat (a seat-taken notice, or a welcome that says so) after this device
+   * committed in this attempt and before the hand's deal reached it: an honest host may have refused the commitment and
+   * dealt from a share that device made (`shareElsewhere`, clientaudit.ts). Cleared when the same attempt is asked of this
+   * device again and it commits afresh. Kept only when true.
+   */
+  elsewhere?: true;
+  /**
+   * This device's clock when it joined the link this attempt's commit request came on (its last such link in run
+   * `askedRun`, in the run of its clock `askedSeg`), and that link's epoch: an honest host deals the hand only after every
+   * commit request it sends for it, and sends one on a link only after this device joined it, so the deal came after this
+   * time (`shareSent`, clientaudit.ts). Weaker than `revealedAt` wherever both exist; it holds for a hand dealt with a
+   * stand-in share, which this device never revealed in.
+   */
+  askedAt?: number;
+  askedEpoch?: number;
+  askedRun?: string;
+  askedSeg?: number;
+  /**
+   * After the mark (`elsewhere`), this device held the seat again and was sent the set of this attempt's commitments with
+   * another device's commitment for its seat: an honest host sends a seat the set only on the link that seats it, and this
+   * device then reveals nothing, so no deal of this attempt can use that share unless the seat goes to another device
+   * again (a later mark clears this). Kept only when true.
+   */
+  setHere?: true;
+  /**
+   * After the mark, this device held the seat again on a welcomed link and the table answered a ping it sent more than one
+   * (1) or two (2) ceremony windows after its first welcome since the mark (`seatedSince`), before the deal came (`checkSeatedBack`, clientframes.ts): every
+   * step of an honest ceremony ends within the window. A later mark clears this. Kept only as 1 or 2.
+   */
+  seated?: 1 | 2;
 }
 
 /** The most links an attempt's record keeps of those its secret went out on again (`CeremonyAttempt.revealedOn`). */
@@ -285,6 +334,13 @@ export interface SentAction {
    * journal before it went out (`TableClientOptions.writeAhead`); absent for a move filed without one.
    */
   seq?: number;
+  /**
+   * The restore of the table (`restored.restore`) whose notice this client had taken for the hand when it filed the move: the
+   * move answers a state of the table as restored then. A later run of the app restored from a record written before that
+   * notice hears it again on its next link, and keeps the move (`noteRestore`): a notice that names the same restore is the
+   * same restart, not a new one that undid the move.
+   */
+  restore?: string;
   /** The host refused it (error code). */
   rejected?: string;
   /** The turn the host's own frames had reached when its refusal arrived. */
@@ -503,13 +559,15 @@ export interface JournalEntry {
   seg: number;
   /** The turn from which the ledger vouched for the hand when the move was filed (`PlayRecord.ledgerFrom`; null: it did not). */
   from: number | null;
+  /** The restore it was filed under (`SentAction.restore`), if any. */
+  restore?: string;
   /** Its check figure (`entrySum`): an entry storage changed is not read back. */
   sum: string;
 }
 
 /** The journal entry of move `x` of hand `hand`, filed while the ledger vouched from `from`. */
 export function journalEntry(matchId: string, hand: number, x: SentAction & { seq: number; at: number; run: string; seg: number }, from: number | null): JournalEntry {
-  return withSum({ seq: x.seq, matchId, hand, tc: x.tc, action: x.action, epoch: x.epoch, at: x.at, run: x.run, seg: x.seg, from: from !== null && Number.isFinite(from) ? from : null });
+  return withSum({ seq: x.seq, matchId, hand, tc: x.tc, action: x.action, epoch: x.epoch, at: x.at, run: x.run, seg: x.seg, from: from !== null && Number.isFinite(from) ? from : null, ...(x.restore !== undefined ? { restore: x.restore } : {}) });
 }
 
 /**
@@ -522,7 +580,7 @@ export function cleanJournal(list: readonly unknown[], matchId: string): { ok: b
   const seqs = new Set<number>();
   let last = 0;
   for (const x of list) {
-    if (!summed(x) || !isInt(x.seq) || x.seq < 1 || typeof x.matchId !== 'string' || !isCount(x.hand) || !isCount(x.tc) || !isObject(x.action) || !isCount(x.epoch) || !finiteTime(x.at) || !isRun(x.run) || !isCount(x.seg) || !(x.from === null || isCount(x.from))) return { ok: false, entries: [], last: 0 };
+    if (!summed(x) || !isInt(x.seq) || x.seq < 1 || typeof x.matchId !== 'string' || !isCount(x.hand) || !isCount(x.tc) || !isObject(x.action) || !isCount(x.epoch) || !finiteTime(x.at) || !isRun(x.run) || !isCount(x.seg) || !(x.from === null || isCount(x.from)) || !(x.restore === undefined || isRestoreId(x.restore))) return { ok: false, entries: [], last: 0 };
     if (seqs.has(x.seq)) return { ok: false, entries: [], last: 0 };
     seqs.add(x.seq);
     last = Math.max(last, x.seq);
@@ -645,6 +703,8 @@ export function withSum<T extends object>(x: T): T & { sum: string } {
 /** A saved entry whose check figure still matches: what this device wrote. */
 const summed = (x: unknown): x is Record<string, unknown> & { sum: string } => isObject(x) && typeof x.sum === 'string' && x.sum === entrySum(x);
 const isRun = (x: unknown): x is string => typeof x === 'string' && x.length > 0 && x.length <= 64;
+/** The name of a restore of the table, as a notice may carry it (`restored.restore`). */
+export const isRestoreId = (x: unknown): x is string => typeof x === 'string' && x.length > 0 && x.length <= 128;
 const isCount = (x: unknown): x is number => isInt(x) && x >= 0;
 
 /** An answer to a ping from a saved record, when its check figure matches and its figures are a reading of the two clocks; else null (it is not read back). */
@@ -728,7 +788,8 @@ function cleanRun<T extends object>(x: T, runKey: keyof T, segKey: keyof T): T {
 
 /**
  * A move sent, from a saved copy: the turn the table had taken it up by (`SentAction.byTurn`) kept only when it is a turn
- * number, and when it went out (`SentAction.out`) only when it is a reading of a clock.
+ * number, when it went out (`SentAction.out`) only when it is a reading of a clock, and the restore it was filed under
+ * (`SentAction.restore`) only when it is a name a notice may carry.
  */
 function cleanReached(x: SentAction): SentAction {
   let out = x;
@@ -739,6 +800,11 @@ function cleanReached(x: SentAction): SentAction {
   }
   if (out.out !== undefined && !finiteTime(out.out)) {
     const { out: _drop, ...rest } = out;
+    void _drop;
+    out = rest;
+  }
+  if (out.restore !== undefined && !isRestoreId(out.restore)) {
+    const { restore: _drop, ...rest } = out;
     void _drop;
     out = rest;
   }
@@ -809,8 +875,17 @@ export function cleanCeremony(r: unknown): CeremonyRecord {
   const rec = r as unknown as CeremonyRecord;
   return {
     ...rec,
-    attempts: rec.attempts.map((a) => {
-      const x = cleanRun(a, 'revealedRun', 'revealedSeg');
+    attempts: rec.attempts.map((a0) => {
+      // (The mark of a share another device may have made: only `true` is one.)
+      // (And what this device saw of its seat after that mark: only `true`, and 1 or 2.)
+      const { elsewhere, setHere, seated, ...plain } = a0;
+      const a: AttemptRecord = {
+        ...plain,
+        ...((elsewhere as unknown) === true ? { elsewhere: true as const } : {}),
+        ...((setHere as unknown) === true ? { setHere: true as const } : {}),
+        ...(seated === 1 || seated === 2 ? { seated } : {}),
+      };
+      const x = cleanRun(cleanRun(a, 'revealedRun', 'revealedSeg'), 'askedRun', 'askedSeg');
       // (The links its secret went out on again: whole numbers only, as many as a record keeps.)
       const on = (x as { revealedOn?: unknown }).revealedOn;
       if (on === undefined) return x;
@@ -819,6 +894,18 @@ export function cleanCeremony(r: unknown): CeremonyRecord {
       const links = Array.isArray(on) ? on.filter(isInt).slice(-MAX_REVEAL_LINKS) : [];
       return links.length > 0 ? { ...rest, revealedOn: links } : rest;
     }),
+  };
+}
+
+/** The marks of a saved commitment set (`CommitSetRecord`) this build reads back: only a positive whole attempt, `true`, and 1 or 2. */
+export function cleanSetMarks(x0: unknown): Pick<CommitSetRecord, 'attempt' | 'away' | 'later' | 'seated'> {
+  if (!isObject(x0)) return {};
+  const x = x0 as Record<string, unknown>;
+  return {
+    ...(isInt(x.attempt) && x.attempt >= 1 ? { attempt: x.attempt } : {}),
+    ...(x.away === true ? { away: true as const } : {}),
+    ...(x.later === true ? { later: true as const } : {}),
+    ...(x.seated === 1 || x.seated === 2 ? { seated: x.seated } : {}),
   };
 }
 
@@ -903,7 +990,7 @@ export interface SerializedClient {
   aheadOf?: number | null;
   commitsHand: number | null;
   /** The commitment set of each of the last few hands (absent in records saved by older builds: `commits` then). */
-  commitSets?: Array<{ hand: number; commits: Commitment[] }>;
+  commitSets?: CommitSetRecord[];
   standInHand: number | null;
   joinedHand: number | null;
   firstHand: number | null;
@@ -931,7 +1018,7 @@ export interface SerializedClient {
   brokenHand?: number | null;
   chainGap?: boolean;
   missedMoves?: boolean;
-  rewinds: Array<{ hand: number; tc: number; undone: boolean; again?: true }>;
+  rewinds: Array<{ hand: number; tc: number; undone: boolean; again?: true; ids?: string[] }>;
   /** The hand on show when a restart notice last began a clock era (absent in records saved by older builds). */
   eraHand?: number | null;
   /** How many clock eras restart notices began while that hand was on show (absent in records saved by older builds: one). */
@@ -953,6 +1040,8 @@ export interface SerializedClient {
    * (`PlayRecord.otherDevice`; absent: no such stretch is open, and in records saved by older builds).
    */
   elsewhereOpen?: true;
+  /** The last few hands whose deal came while a ping sent during the wait for it went unanswered (`TableClient.hushed`; absent: none, and in records saved by older builds). */
+  hushed?: number[];
   /** What this client knows about the host's clock and its own absences (absent in records saved by older builds). */
   clock?: {
     era: number;

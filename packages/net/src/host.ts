@@ -18,6 +18,9 @@ import type { SerializedHost } from './hostcore';
 import { describeRestart } from './hostplay';
 import { HostSeats } from './hostseats';
 
+/** Restores this process has made (`restored.restore`). */
+let restoresMade = 0;
+
 export type { HostEvent, HostOptions, HostPhase, Link, SerializedHost } from './hostcore';
 export { MAX_CEREMONY_ATTEMPTS } from './hostceremony';
 
@@ -82,11 +85,17 @@ export class TableHost extends HostSeats {
     if (this.phase === 'playing') this.clocks.clear();
     // Players may have been shown more than the snapshot holds (it is written a moment after the
     // fact): say where this table resumed, so their clients can tell a restart from a rewind.
-    if (this.phase === 'playing' && this.game) this.restoredAt = { handNumber: this.game.handNumber, turnCounter: this.game.turnCounter };
-    else if (this.pendingRestart) this.restoredAt = { handNumber: this.snapshot.handNumber, turnCounter: -1 };
+    // Each restore names itself (`restore`, new for each start from a snapshot): a table restored twice from snapshots that
+    // name the same point (the second before its latest write landed) sends two notices a client can tell apart from one
+    // notice sent again on every rejoin. The name is the table's clock at the restore and a count of the restores this
+    // process made, not a draw of the random source (which the deal's own shares come from): two starts of a table never
+    // share a millisecond of its clock and a count.
+    const restore = `${Math.round(this.now()).toString(36)}.${(++restoresMade).toString(36)}`;
+    if (this.phase === 'playing' && this.game) this.restoredAt = { handNumber: this.game.handNumber, turnCounter: this.game.turnCounter, restore };
+    else if (this.pendingRestart) this.restoredAt = { handNumber: this.snapshot.handNumber, turnCounter: -1, restore };
     else if (this.phase === 'hand_over' && this.game) {
       const next = advanceMatch(this.game);
-      if (!next.matchOver) this.restoredAt = { handNumber: next.handNumber, turnCounter: -1 };
+      if (!next.matchOver) this.restoredAt = { handNumber: next.handNumber, turnCounter: -1, restore };
     }
   }
 

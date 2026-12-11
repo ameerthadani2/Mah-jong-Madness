@@ -54,6 +54,11 @@ export interface Plan {
   /** The phone's wall clock is `now + devSkew(now)`. */
   devSkew?: (now: number) => number;
   asleep?: (now: number) => boolean;
+  /**
+   * The phone's clock is its wall clock as it is, marked `unsteady`: what `clientClock` gives a client on a runtime with no
+   * monotonic clock (no `performance.now`). Not with `asleep`.
+   */
+  bareWall?: boolean;
   background?: (now: number) => boolean;
   /** On waking, `checkLink` runs before the frames that waited in the device are handled (an order a resumed app may run them in). */
   checkFirst?: boolean;
@@ -89,6 +94,8 @@ export interface Plan {
    * at once, as the web build writes. A promise: the move goes out once it is fulfilled (a phone's storage).
    */
   journalWrite?: (e: JournalEntry, w: Wire) => void | Promise<void>;
+  /** The server holds each hand's result back until it calls `release` (`HostOptions.holdResult`; default: shown at once). */
+  holdResult?: (release: () => void) => void;
 }
 
 /** One link from the phone to the table. */
@@ -132,6 +139,7 @@ export function wire(plan: Plan) {
       matchId,
       intermissionSeconds: plan.intermissionSeconds ?? 30,
       botDelayMs: plan.botDelayMs ?? 0,
+      ...(plan.holdResult ? { holdResult: plan.holdResult } : {}),
       schedule: (fn, ms) => void timers.push({ at: clock.now + ms, fn }),
       ...(restore ? { restore } : {}),
     });
@@ -316,8 +324,15 @@ export function wire(plan: Plan) {
     /** Nothing comes over a link once it is closed: what was still in the network is lost with it. */
     let closed = false;
     const closeHandlers = new Set<() => void>();
+    /**
+     * The server said on this link that the seat was opened on another device (a `disconnected` it sent or made): from then
+     * on it sends the link nothing the table sends about the game, only answers to pings and errors that refuse no move, as
+     * a server that hands the seat to another device does (frames of its own making it injects or lets go still come).
+     */
+    let noticed = false;
     const deliver = (m: HostMessage) => {
       if (closed) return;
+      if (m.t === 'disconnected') noticed = true;
       if (m.t === 'state') {
         if (!w.shown.has(m.view.turnCounter)) w.shown.set(m.view.turnCounter, clock.now);
         w.lastState = m;
@@ -359,7 +374,12 @@ export function wire(plan: Plan) {
       },
       inject: (m) => deliver(m),
       pump() {
-        while (down.length && down[0].at <= clock.now) deliver(down.shift()!.m);
+        while (down.length && down[0].at <= clock.now) {
+          const m = down.shift()!.m;
+          // (After its notice the server sends the link only answers to pings and errors that refuse no move.)
+          if (noticed && !(m.t === 'pong' || (m.t === 'error' && m.code !== 'illegal' && m.code !== 'not_playing' && m.code !== 'wrong_seat'))) continue;
+          deliver(m);
+        }
       },
       uppump() {
         while (up.length && up[0].at <= clock.now) {
@@ -399,7 +419,7 @@ export function wire(plan: Plan) {
   w.line = line();
   const wallOf = () => clock.now + (plan.devSkew?.(clock.now) ?? 0);
   const clientOpts = {
-    ...(plan.asleep ? { now: wallOf, monotonic: () => mono } : { now: wallOf }),
+    ...(plan.asleep ? { now: wallOf, monotonic: () => mono } : plan.bareWall ? { now: Object.assign(() => wallOf(), { unsteady: true as const }) } : { now: wallOf }),
     ...(plan.journal
       ? {
           writeAhead: (e: JournalEntry) => {

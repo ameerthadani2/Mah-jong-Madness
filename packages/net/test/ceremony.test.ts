@@ -203,6 +203,28 @@ describe('ceremony accounting on the host', () => {
     expect(host.serialize().ceremonyAttempts).toBe(1);
   });
 
+  it('four humans, two server restarts during the deal and each human blamed in turn: attempt 7 is dealt, not given up (it was dealt again from attempt 1, which a phone that saw the attempts fails)', () => {
+    const clock = { now: 1_000_000 };
+    const hub = new LoopbackHub();
+    const host = makeHost(hub, clock);
+    const peers = [0, 1, 2, 3].map((i) => silentRevealer(hub, `p${i}`, `H${i}`));
+    host.start();
+    const h = host as unknown as { beginHand: (cause?: string, seats?: number[]) => void; restartCeremony: (late: unknown[], cause: string) => void; seats: unknown[] };
+    // Two restarts of the server while the deal is agreed (each begins a new attempt that blames nobody).
+    h.beginHand();
+    h.beginHand();
+    // Each human misses one reveal in turn, and is stood in for the rest of the hand.
+    for (let i = 0; i < 4; i++) h.restartCeremony([h.seats[i]], 'no_reveal');
+    expect(host.serialize().ceremonyAttempts).toBe(7);
+    expect((host.serialize().restarts ?? []).map((r) => r.cause)).toEqual(['host_restarted', 'host_restarted', 'no_reveal', 'no_reveal', 'no_reveal', 'no_reveal']);
+    // Every share of attempt 7 is the host's own: it deals at once.
+    expect(host.phase).toBe('playing');
+    for (const p of peers) {
+      expect(p.received.some((m) => m.t === 'error' && m.code === 'ceremony_failed')).toBe(false);
+      expect(p.received.filter((m) => m.t === 'commit_request').map((m) => (m as { attempt?: number }).attempt)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    }
+  });
+
   it('counts hands won per seat and reports the result on hand_over events', () => {
     const clock = { now: 1_000_000 };
     const hub = new LoopbackHub();

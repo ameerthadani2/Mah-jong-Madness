@@ -175,6 +175,8 @@ export abstract class RoomCore {
   protected readonly rooms = new Map<string, Room>();
   protected readonly eventHandlers = new Set<(ev: RoomEvent) => void>();
   protected readonly changeHandlers = new Set<(room: string) => void>();
+  /** Holds a hosted table's result back until its snapshot is written (`setResultGate`); none: shown at once. */
+  protected resultGate: ((room: string, release: () => void) => void) | null = null;
   protected readonly hex: HexSource;
   protected closed = false;
   /**
@@ -199,6 +201,17 @@ export abstract class RoomCore {
   onRoomEvent(cb: (ev: RoomEvent) => void): () => void {
     this.eventHandlers.add(cb);
     return () => this.eventHandlers.delete(cb);
+  }
+
+  /**
+   * Hold the result of each hand a hosted table ends back from its players until `gate` calls `release` (`HostOptions.holdResult`):
+   * the persister releases it once the hand-end snapshot is written. Returns the undo.
+   */
+  setResultGate(gate: (room: string, release: () => void) => void): () => void {
+    this.resultGate = gate;
+    return () => {
+      if (this.resultGate === gate) this.resultGate = null;
+    };
   }
 
   /** Subscribe to every state change of a hosted table (for snapshots). Fires synchronously, often. */

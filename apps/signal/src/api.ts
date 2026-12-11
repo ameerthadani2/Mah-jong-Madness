@@ -280,7 +280,7 @@ export function buildRoutes(deps: ApiDeps, opts: Pick<ApiOptions, 'reportIpLimit
   const snapshotWrites = deps.snapshots
     ? () => {
         const s = deps.snapshots!();
-        return { saved: s.saved, failed: s.failed, lastSavedAt: s.lastSavedAt === null ? null : iso(s.lastSavedAt), lastFailedAt: s.lastFailedAt === null ? null : iso(s.lastFailedAt) };
+        return { saved: s.saved, failed: s.failed, lastSavedAt: s.lastSavedAt === null ? null : iso(s.lastSavedAt), lastFailedAt: s.lastFailedAt === null ? null : iso(s.lastFailedAt), resultsReleasedUnwritten: s.resultsReleasedUnwritten };
       }
     : null;
   return [

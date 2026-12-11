@@ -112,7 +112,7 @@ export const FRAME_FIELDS: { readonly [T in HostMessage['t']]: Readonly<Record<s
   },
   match_over: { scores: { check: (v) => Array.isArray(v) && v.length === 4 && v.every((x) => finite(x, {})) }, view: { check: sized(BOUNDS.view, view) } },
   hand_missed: { audit: { check: sized(BOUNDS.audit, (v) => isAudit(v)) } },
-  restored: { handNumber: { check: count }, turnCounter: { check: (v) => isInt(v) && v >= -1 } },
+  restored: { handNumber: { check: count }, turnCounter: { check: (v) => isInt(v) && v >= -1 }, restore: { check: filledWithin(BOUNDS.id), optional: true } },
   error: {
     code: { check: within(BOUNDS.id) },
     message: { check: text },

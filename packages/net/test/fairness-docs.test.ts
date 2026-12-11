@@ -9,10 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { LATER_RULES_OFF, SPEED_PRESETS, withRules } from '@mjm/engine';
 import { MOVE_SLACK_MS } from '../src/client';
-import { CLOCK_SKEW_MS, DRIFT_CAP_MS, DRIFT_RATE, LATE_MS, MAX_PING_SCOPES, MAX_RUN_SCOPES, NO_ANSWER_PINGS, SILENT_ANSWER_MS, STEADY_SLACK_MS, WATCH_WINDOW_MS } from '../src/clientclock';
+import { CLOCK_SKEW_MS, DRIFT_CAP_MS, DRIFT_RATE, LATE_MS, MAX_PING_SCOPES, MAX_RUN_SCOPES, NO_ANSWER_PINGS, SILENT_ANSWER_MS, STALL_SLACK_MS, STEADY_SLACK_MS, WATCH_WINDOW_MS } from '../src/clientclock';
 import { FLIGHT_SLACK_MS, LATE_COUNT_MIN_MS, LATE_LIMIT_MIN_MS, lateCountMs, lateLimitMs } from '../src/clientmoves';
 import { MAX_SEEN } from '../src/clientrecords';
-import { CLOCK_FRAME_MS } from '../src/messages';
+import { CEREMONY_WINDOW_MS, CLOCK_FRAME_MS } from '../src/messages';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'docs');
 const doc = readFileSync(join(root, 'FAIRNESS.md'), 'utf8');
@@ -110,6 +110,20 @@ describe('the fair play charter states the late-turn limits the table client use
   it('states how many runs of the app the record keeps ties for, how many first pings per hand, and what more forced resumes than that cost', () => {
     expect(turnRow).toContain(`The record keeps what the last ${MAX_RUN_SCOPES} runs of the app whose frames it holds carried, and in each hand the first ping of ${MAX_PING_SCOPES} runs`);
     expect(turnRow).toContain(`one that had you do so ${MAX_PING_SCOPES} times in one hand, or ${MAX_RUN_SCOPES} times across the hands on record, would push the oldest run's ties or first ping out of the record`);
+  });
+
+  it('states how long past the turn clock and a full bank a table may stand at one turn before an answer to a timing check shows it held its states back', () => {
+    expect(STALL_SLACK_MS).toBe(5_000);
+    expect(dropRow).toContain(`no turn lasts longer than the turn clock and a full time bank (${s(STALL_SLACK_MS)} seconds more for the table's own timing)`);
+    expect(dropRow).toContain('**Limit:** a hold shorter than that, after which the connection ends or the server says your seat was opened on another device, is judged as a drop');
+  });
+
+  it('states the ceremony window the table holds a deal to, and the limit on a shorter hold', () => {
+    expect(CEREMONY_WINDOW_MS).toBe(10_000);
+    expect(dropRow).toContain(`each step of a deal's ceremony (the commit request; the commitments and the reveal request) lasts at most ${s(CEREMONY_WINDOW_MS)} seconds`);
+    expect(dropRow).toContain(`more than that (${s(STALL_SLACK_MS)} seconds more for the table's own timing) after it last heard about the deal it waits for`);
+    expect(api).toContain(`lasts at most the protocol's ceremony window, ${s(CEREMONY_WINDOW_MS)} s (\`CEREMONY_WINDOW_MS\`)`);
+    expect(dropRow).toContain('**Limit:** a deal held back for less than that, after which the connection ends or the server says your seat was opened on another device, cannot be told from a deal still being agreed');
   });
 
   it('states how many states of a hand the phone keeps', () => {

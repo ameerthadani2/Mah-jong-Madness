@@ -159,7 +159,8 @@ It checks `/health` (and that the database is `ok`), reads `/api/config`, create
 "Smoke test" (device id and platform marked `smoke`), opens a socket, opens a hosted table, adds
 three bots, plays one whole hand for its own seat, checks that the hand's audit verifies, reads
 `/health` again and fails if the table was not written to storage during the hand or any snapshot
-write failed, leaves, deletes the account with `DELETE /api/me` (also when a step fails) and
+write failed (`/health.snapshots.resultsReleasedUnwritten` also counts results shown before their write
+landed, see `docs/OBSERVABILITY.md`; the smoke test does not fail on it), leaves, deletes the account with `DELETE /api/me` (also when a step fails) and
 checks that the deleted account's session now answers 401. It prints each step's time and exits
 non-zero naming the failing step:
 

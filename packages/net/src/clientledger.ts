@@ -5,7 +5,7 @@
  * malformed frames; and the moves it files before they go out.
  */
 import { matchSnapshot, newGame, stableStringify, type MatchSnapshot, type TableView } from '@mjm/engine';
-import type { Commitment } from './fairness';
+import { commitFor, type Commitment } from './fairness';
 import type { Audit, ClientMessage, SeatInfo } from './messages';
 import { CHAINED_FIELDS, isInt, isObject, openOtherDevice, sharedOn, type AttemptRecord, type LedgerSpan, type PlayRecord, type SentAction } from './clientrecords';
 import { AUDIT_CAVEATS, type AuditStatus } from './clientwords';
@@ -69,6 +69,7 @@ export abstract class ClientLedger extends ClientCore {
     }
     // (And a hand this device has no record of yet, up to the first state it is shown of it once welcomed back.)
     this.elsewhereOpen = true;
+    this.markElsewhere();
     this.kickedLink = this.link;
     this.update({ connected: false, kicked: true, lastError: 'This seat was opened on another device.' });
   }
@@ -135,14 +136,66 @@ export abstract class ClientLedger extends ClientCore {
       play.otherDevice = openOtherDevice(play.otherDevice, this.lastShown(play.hand));
     }
     this.elsewhereOpen = true;
+    this.markElsewhere();
     this.update({ heldElsewhere: true });
   }
 
-  /** Keep `commits` as hand `h`'s set, for the last few hands, never giving up the hand this client is on (`trimHands`). */
-  protected holdSet(h: number, commits: Commitment[]): void {
+  /**
+   * The server says another device held the seat while a deal is being agreed: if this device committed in the attempt
+   * under way and the deal has not reached it, an honest host may have refused that commitment (the takeover came first)
+   * and asked the other device to commit instead, so the deal may use a share made there. The attempt is marked
+   * (`AttemptRecord.elsewhere`; the audit's `shareElsewhere`).
+   */
+  protected markElsewhere(): void {
+    const rec = this.records[this.records.length - 1];
+    const cur = rec?.attempts[rec.attempts.length - 1];
+    if (rec && cur && !rec.dealt && !this.handsEnded.has(rec.hand) && cur.committed && !cur.stoodIn) {
+      cur.elsewhere = true;
+      // (What this device saw while it held the seat before this notice no longer says where the share was made.)
+      delete cur.setHere;
+      delete cur.seated;
+    }
+    // The set this device holds for that hand: a later attempt may have been agreed while the other device held the seat,
+    // and this device, told of none of it, would hold the set of an earlier one (`setOfOtherAttempt`).
+    const set = rec && !rec.dealt && !this.handsEnded.has(rec.hand) ? this.setRecord(rec.hand) : null;
+    if (set) {
+      set.away = true;
+      delete set.seated;
+    }
+    this.setHereRun = null;
+    this.seatedRun = null;
+    // (Seated again from the next welcome on, `seatedSince`.)
+    this.seatedSince = null;
+  }
+
+  /**
+   * Keep `commits` as hand `h`'s set, for the last few hands, never giving up the hand this client is on (`trimHands`);
+   * `later`: a later attempt's set (`laterSet`, `CommitSetRecord.later`).
+   */
+  protected holdSet(h: number, commits: Commitment[], n: number | undefined = this.currentAttempt(h)?.n, later = false): void {
     this.dropSet(h);
-    this.commitSets.push({ hand: h, commits: commits.map((c) => ({ seat: c.seat, hash: c.hash })) });
+    this.commitSets.push({ hand: h, commits: commits.map((c) => ({ seat: c.seat, hash: c.hash })), ...(isInt(n) && n >= 1 ? { attempt: n } : {}), ...(later ? { later: true as const } : {}) });
     this.trimHands(this.commitSets, MAX_HAND_RECORDS, (x) => x.hand);
+  }
+
+  /**
+   * Whether `commits`, a set for hand `h` that differs from the set `held` this client holds, is the set of a later attempt
+   * agreed while another device held the seat: after the held set came the server said another device held the seat
+   * (`CommitSetRecord.away`), and this device, seated here again, is sent the set of the attempt under way behind the
+   * welcome (an honest host does, to a seat that has not revealed in it: `TableHost.onJoin`). That set holds the other
+   * device's commitment for the seat: neither the one in the held set nor this device's own. A set that keeps the seat's
+   * commitment and changes others' would let the server re-pick its shares after seeing this device's; it stays red. The
+   * new set holds a share this device never made, as `shareElsewhere` excuses, and held here it counts as seen here
+   * (`AttemptRecord.setHere`): a deal from that share while this device holds the seat still fails the hand. So does
+   * a deal from it that this device, seated again, waited for a ceremony window or more, whatever this device held
+   * (`CommitSetRecord.later`; a stood-in device holds no share of its own in the attempt).
+   */
+  protected laterSet(h: number, held: Commitment[], commits: Commitment[]): boolean {
+    if (!this.setRecord(h)?.away) return false;
+    const seat = this.state.seat;
+    const was = held.find((c) => c.seat === seat)?.hash;
+    const now = commits.find((c) => c.seat === seat)?.hash;
+    return typeof now === 'string' && now !== was && !(this.secret && now === commitFor(this.secret));
   }
 
   protected dropSet(h: number): void {
@@ -344,6 +397,7 @@ export abstract class ClientLedger extends ClientCore {
     this.pinnedRules = null;
     this.pinnedSkill = null;
     this.quietSince = this.epoch;
+    this.quietAtWelcome = false;
     this.openHand = null;
     this.handEpoch = -1;
     this.matchEnded = false;
@@ -355,6 +409,7 @@ export abstract class ClientLedger extends ClientCore {
     this.rewinds = [];
     this.eraHand = null;
     this.erasInHand = 0;
+    this.resultOwed = null;
     this.lateWelcome = [];
     this.lapse = false;
     this.lapseHand = null;

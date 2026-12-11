@@ -181,6 +181,12 @@ export function replayHand(c: ReplayInputs, start: MatchSnapshot, seed: string, 
     }
   };
   /**
+   * A move this run of the app filed with the app's journal that has not gone out yet: it waits for the journal's write
+   * (`SentAction.out` is set only once it is sent). No table can have played it. (A move the journal gave back to a
+   * restored client belongs to another run: whether it went out is not known.)
+   */
+  const unsent = (x: Sent): boolean => x.run === c.runId && x.seq !== undefined && x.out === undefined;
+  /**
    * The moves the copy rule allows for an entry of action `action` at turn `n`, in the order sent (the first is the copy);
    * with `reached` false, also those the table had already taken up by then (`SentAction.byTurn`).
    */
@@ -189,6 +195,7 @@ export function replayHand(c: ReplayInputs, start: MatchSnapshot, seed: string, 
       (x, i) =>
         !x.used &&
         !x.passed &&
+        !unsent(x) &&
         x.refusedAt === undefined &&
         x.tc <= n &&
         sameMove(x.action, action) &&
@@ -447,7 +454,8 @@ export function replayHand(c: ReplayInputs, start: MatchSnapshot, seed: string, 
             const first = firstSend(copies.map((x) => ({ ...x, at: x.out ?? x.at })));
             // (Not from moves restored damaged, `movesDoubt`: the time a move was sent may then be any.)
             if (!movesDoubt && f && f.kept !== false && first && typeof first.at === 'number' && typeof f.now === 'number' && f.epoch === first.epoch && f.at >= first.at) anchors.push({ at: first.at, now: f.now, era: f.era ?? 0, run: first.run, seg: first.seg, fat: f.at });
-          } else if (sent.some((x) => !x.used && x.refusedAt === undefined && x.tc <= n)) problems.add(`The log changed a move this seat made (turn ${n})`);
+          } else if (sent.some((x) => unsent(x) && x.tc <= n && sameMove(x.action, entry.action))) problems.add(`The log credits this seat with a move this device had not sent yet (turn ${n})`);
+          else if (sent.some((x) => !x.used && x.refusedAt === undefined && x.tc <= n)) problems.add(`The log changed a move this seat made (turn ${n})`);
           else problems.add(`The log shows a move this seat never made (turn ${n})`);
         } else if (isInt(n)) {
           // A move from before this device could vouch for its ledger (an app restart, or the seat opened on
@@ -493,15 +501,16 @@ export function replayHand(c: ReplayInputs, start: MatchSnapshot, seed: string, 
         }
         // Judged after the replay, when every fixed point between the two clocks is known; the mark keeps its place among the problems.
         if (isInt(n)) problems.add(`${JUDGE_LATER}${n}`);
-        // The legal moves this device sent for this turn, since it began vouching for the log, that the log has not
+        // The legal moves this device sent for this turn, in a stretch its ledger vouched for, that the log has not
         // used and the table did not refuse by then: the table played its own over them. (Before the ledger vouches,
         // none are matched.) For the in-good-time rule, one sent over the link the table's move came over or an
         // earlier one (a server that drops the move and cuts the link, or says the seat was opened on another
         // device, loses it as a slow network would); for the 30 s rule, only one over that link (`sameLink`).
         const after = isInt(n) ? frameAfter(n) : null;
-        const from = play.ledgerFrom;
+        // (Any move of a stretch the ledger vouched for: also one it saved before a seat-taken notice or a restart moved its
+        // start on, `PlayRecord.vouched`.)
         const lying = (x: (typeof sent)[number], sameLink = false): x is (typeof sent)[number] & { at: number } =>
-          after !== null && from !== null && isInt(n) && !x.used && x.tc >= from && x.tc <= n && (sameLink ? x.epoch === after.epoch : x.epoch <= after.epoch) && typeof x.at === 'number' && !(x.refusedAt !== undefined && x.refusedAt <= n) && legalFor(s, me, x.action) && !sameActionSafe(x.action, entry.action, s, me);
+          after !== null && isInt(n) && !x.used && ledgerVouches(play, x.tc) && x.tc <= n && (sameLink ? x.epoch === after.epoch : x.epoch <= after.epoch) && typeof x.at === 'number' && !(x.refusedAt !== undefined && x.refusedAt <= n) && legalFor(s, me, x.action) && !sameActionSafe(x.action, entry.action, s, me);
         // One sent in good time (`inFlight`, amber): sent after the turn's first state arrived, with more of
         // the clock the app showed left, counted from that state's arrival, than the best round trip measured by
         // then and `FLIGHT_SLACK_MS` explain losing on the way (`flightAllowance`). The clock the app showed ends

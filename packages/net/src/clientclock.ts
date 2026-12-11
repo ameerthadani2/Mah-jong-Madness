@@ -18,6 +18,12 @@ export const CLOCK_SLACK_MS = 1_000;
 /** How far the host's clock may seem to gain on this device's after a fixed point between them (clock steps and drift). */
 export const CLOCK_SKEW_MS = 5_000;
 /**
+ * How much longer than the turn clock and a full time bank an honest table may stay at one turn (`checkStall`): its tick
+ * (half a second on the server), the delay of the table's own move for a seat away or a bot (well under a second), and
+ * a clock armed again for a seat that rejoins just before that move.
+ */
+export const STALL_SLACK_MS = 5_000;
+/**
  * How much later than the frames before it a frame may have been stamped, relative to when each
  * arrived: the swing in network delay an unbroken link can show (a longer stall trips the
  * heartbeat and the link is replaced).
@@ -150,7 +156,9 @@ export interface TableClientOptions {
   /**
    * A clock that only moves forward at a steady rate (ms, any origin). Defaults to
    * `performance.now`, or to `now` when only `now` is given (so a test that injects one clock
-   * drives both).
+   * drives both: it is taken as steady). On a runtime with neither, the client keeps time by the
+   * wall clock alone, which a step of the device's clock moves (`clientClock`): it then makes none
+   * of the checks that measure a long wait on its own clock (a turn, the deal, the seat held again).
    */
   monotonic?: () => number;
   /**
@@ -205,14 +213,17 @@ const SLEEP_GAP_MS = 1_000;
  * Each time the clock follows the wall clock instead of the monotonic one, its `segment` counter
  * moves on (it starts at 0): a relation between this clock and the host's seen before then need not
  * hold after, so the table client keeps what it measures of the host's clock per segment. A clock
- * that is the injected `now` alone has no counter; it reads as 0.
+ * that is the injected `now` alone has no counter; it reads as 0. On a runtime with no monotonic
+ * clock at all the wall clock is used as it is, marked `unsteady`: a step of it cannot be told
+ * from time passing, so the table client does not measure long waits by it.
  */
 export function clientClock(opts: TableClientOptions = {}): () => number {
   const wall = opts.now ?? (() => Date.now());
   // A test that injects one clock drives everything with it, exactly.
   if (opts.now && !opts.monotonic) return wall;
   const steady = opts.monotonic ?? (typeof performance !== 'undefined' && typeof performance.now === 'function' ? () => performance.now() : null);
-  if (!steady) return wall;
+  // (No steady clock at all: the wall clock as it is, marked so, `unsteady`.)
+  if (!steady) return Object.assign(() => wall(), { unsteady: true as const });
   let t = wall();
   let lastWall = t;
   let lastSteady = steady();

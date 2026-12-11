@@ -201,10 +201,10 @@ describe('smoke test', () => {
     expect(result.error).toMatch(/^health: GET http:\/\/127\.0\.0\.1:\d+\/health failed: ECONNREFUSED/);
   });
 
-  it('reports snapshot writes and the image on /health, counting a write the store refuses', async () => {
+  it('reports snapshot writes and the image on /health, counting a write the store refuses and results shown before their write', async () => {
     const { base, repos, server } = await start();
-    const health = async () => (await (await fetch(`${base}/health`)).json()) as { ok: boolean; image: string | null; snapshots: { saved: number; failed: number; lastSavedAt: string | null; lastFailedAt: string | null } };
-    expect(await health()).toMatchObject({ ok: true, image: IMAGE, snapshots: { saved: 0, failed: 0, lastSavedAt: null, lastFailedAt: null } });
+    const health = async () => (await (await fetch(`${base}/health`)).json()) as { ok: boolean; image: string | null; snapshots: { saved: number; failed: number; lastSavedAt: string | null; lastFailedAt: string | null; resultsReleasedUnwritten: number } };
+    expect(await health()).toMatchObject({ ok: true, image: IMAGE, snapshots: { saved: 0, failed: 0, lastSavedAt: null, lastFailedAt: null, resultsReleasedUnwritten: 0 } });
     server.rooms.createHostedRoom();
     await server.persister.flush();
     const saved = await health();
@@ -217,6 +217,9 @@ describe('smoke test', () => {
     expect(failed.snapshots.lastFailedAt).not.toBeNull();
     // Still 200: a storage fault must not make the platform restart the machine and end every table.
     expect(failed.ok).toBe(true);
+    // Results shown before their write landed (the store slower than the result wait) are counted too.
+    server.persister.resultsReleasedUnwritten = 2;
+    expect((await health()).snapshots.resultsReleasedUnwritten).toBe(2);
   });
 
   it('fails when the server is on the wrong storage, saying what a memory server loses', async () => {

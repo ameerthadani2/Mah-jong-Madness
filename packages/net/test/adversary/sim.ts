@@ -679,7 +679,14 @@ export class Phone {
     const d = this.decision;
     if (!d.acted) {
       if (now - d.since < d.think) return;
-      let a = engine.chooseAction(s, 0, { seed: this.kind === 'victim' ? 'p' : 'o' });
+      // (A view the server doctored can hold a hand the bot cannot read, e.g. 15 tiles: a player shown a broken hand makes
+      // no move from it, and the scenario is still judged.)
+      let a: Action | null;
+      try {
+        a = engine.chooseAction(s, 0, { seed: this.kind === 'victim' ? 'p' : 'o' });
+      } catch {
+        return;
+      }
       if (!a) return;
       const avoid = this.avoid;
       if (avoid && avoid.hand === s.handNumber && engine.sameAction(avoid.action, a, s, 0) && acts.some((b) => engine.sameAction(b, avoid.action, s!, 0))) a = otherThan(s, 0, a, acts) ?? a;
@@ -825,6 +832,16 @@ export class Sim {
   timeoutMove(g: GameState): Action | null {
     try {
       return this.hostInside().timeoutAction(g, 0);
+    } catch {
+      return null;
+    }
+  }
+
+  /** The move the bot policy makes for seat 0 in `g`, as for a player who left the table (the seat's bot at the table's strength). */
+  botMove(g: GameState): Action | null {
+    try {
+      const h = this.hostInside();
+      return engine.chooseAction(g, 0, { seed: `${h.matchId}:bot0`, skill: h.botSkill as never }) ?? null;
     } catch {
       return null;
     }
@@ -1029,13 +1046,22 @@ export class Sim {
     if (!token || this.other) return;
     const o = new Phone(this, 'other');
     this.other = o;
-    o.start((link) => new net.TableClient(link, NAME, 'auntie', { token, userId: ACCOUNT }, o.opts()), 'other');
+    // The other phone joins on the next step, not inside the moment the host sends a frame in (where an event that starts
+    // it fires): a join handled there would put the host's 'disconnected' ahead of that frame on the old link, an order no
+    // real host produces (it sends the frame, then handles the join).
+    this.deferred.push(() => {
+      if (this.other === o) o.start((link) => new net.TableClient(link, NAME, 'auntie', { token, userId: ACCOUNT }, o.opts()), 'other');
+    });
     this.phone.resumeAt = this.clock.now + ms;
     this.truth.otherDevice(true);
   }
 
+  /** What waits for the next step (another phone's start, `otherDevice`). */
+  private deferred: Array<() => void> = [];
+
   step(): void {
     this.clock.now += STEP_MS;
+    for (const f of this.deferred.splice(0)) f();
     for (const l of this.lines) if (!l.phoneClosed && !l.hostClosed) this.uppump(l);
     const due = this.timers.filter((t) => t.at <= this.clock.now);
     this.timers = this.timers.filter((t) => t.at > this.clock.now);

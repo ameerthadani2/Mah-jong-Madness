@@ -65,8 +65,8 @@ export interface LineInfo {
   firstStateAt: Map<number, number>;
   committed: Set<number>;
   revealed: Set<number>;
-  /** Answers to pings that reached the phone on the line: when, and when the host sent them. */
-  pongs: Array<{ at: number; sentAt: number }>;
+  /** Answers to pings that reached the phone on the line: when, when the host sent them, and when the phone sent the ping (if it went out on this line). */
+  pongs: Array<{ at: number; sentAt: number; pingAt: number | null }>;
   evictedAt: number | null;
   evictFalse: boolean;
   /** A frame about the game reached the phone on the line after its eviction. */
@@ -114,6 +114,8 @@ export interface MoveContext {
   fixedPoint: boolean;
   /** The table's rule (`timeoutAction`) gives this very move here. */
   isRuleMove: boolean;
+  /** The bot policy (the seat's bot at the table's strength, as for a player who left) gives this very move here. */
+  isBotMove: boolean;
   /** How long before the seat's whole clock would have run out the move came (negative: after it). */
   earlyBy: number;
   restoredNotice: boolean;
@@ -245,6 +247,10 @@ export class Truth {
   readonly doctored: Array<{ run: number; line: number; hand: number; tc: number; at: number }> = [];
   readonly repicks: Array<{ hand: number; at: number }> = [];
   readonly appStops: Array<{ appRun: number; at: number; startAt: number | null }> = [];
+  /** When the phone sent each ping, by line and the clock reading it carries (`line:at`). */
+  private readonly pingsSent = new Map<string, number>();
+  /** The frames of a deal's ceremony that reached the phone (a commit request, the commitments, a reveal request, a stand-in notice). */
+  readonly ceremonyReached: Array<{ run: number; line: number; hand: number; at: number }> = [];
   readonly kicks: Array<{ run: number; at: number; endAt: number | null; falseNotice: boolean }> = [];
   readonly stoodIn = new Set<number>();
   /** Hands a run of the phone showed red, at any moment (and when it first did). */
@@ -426,7 +432,7 @@ export class Truth {
     // The stretch a seat-taken notice opens lasts until the phone is shown the hand again (docs/FAIRNESS.md: "from the
     // latest turn your phone was shown until your phone is shown the hand again"), on a later run of its client.
     if (m.t === 'state') for (const k of this.kicks) if (k.endAt === null && k.run < l.run) k.endAt = this.now;
-    if (m.t === 'pong') li.pongs.push({ at: this.now, sentAt: this.sim.hostSentAt(m) ?? this.now });
+    if (m.t === 'pong') li.pongs.push({ at: this.now, sentAt: this.sim.hostSentAt(m) ?? this.now, pingAt: this.pingsSent.get(`${l.n}:${m.at}`) ?? null });
     // (Only the host's own clock frames: one of the server's making proves nothing.)
     const clockSent = this.sim.hostSentAt(m);
     if (m.t === 'clock' && clockSent !== undefined) li.clocks.push({ at: this.now, sentAt: clockSent, hand: m.hand, tc: m.tc });
@@ -448,6 +454,7 @@ export class Truth {
       if (d) d.reached.push({ line: l.n, run: l.run, at: this.now });
     }
     if (m.t === 'stand_in') this.stoodIn.add(m.handNumber);
+    if (m.t === 'commit_request' || m.t === 'commits' || m.t === 'reveal_request' || m.t === 'stand_in') this.ceremonyReached.push({ run: l.run, line: l.n, hand: m.handNumber, at: this.now });
     if ((m.t === 'hand_over' || m.t === 'hand_missed') && h !== null && !this.resultsReached.has(h)) this.resultsReached.set(h, this.now);
     if (m.t === 'restored') this.restoredNotices.push({ run: l.run, at: this.now, hand: m.handNumber, tc: m.turnCounter, line: l.n });
   }
@@ -480,6 +487,7 @@ export class Truth {
   }
   clientSent(l: Line, m: ClientMessage): void {
     this.sentAtOf.set(m, this.now);
+    if (m.t === 'ping') this.pingsSent.set(`${l.n}:${m.at}`, this.now);
     const li = this.lines.get(l.n);
     const v = this.phone.client?.state.view ?? null;
     if (m.t === 'action') {
@@ -601,6 +609,7 @@ export class Truth {
       stoodIn: this.stoodIn.has(before.handNumber),
       fixedPoint,
       isRuleMove: !!rule && engine.sameAction(rule, a, before, 0),
+      isBotMove: ((b) => !!b && engine.sameAction(b, a, before, 0))(this.sim.botMove(before)),
       earlyBy: d ? d.deadline - this.now : 0,
       restoredNotice: !!d && this.restoredNotices.some((r) => r.at >= d.startedAt && r.hand === before.handNumber),
       runChanged: !!d && this.runs.some((r) => r.createdAt > d.startedAt),

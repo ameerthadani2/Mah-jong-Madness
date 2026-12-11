@@ -14,7 +14,7 @@ import { CLOCK_FRAME_MS, type Audit, type ClientMessage, type SeatInfo } from '.
 import type { Unsubscribe } from './transport';
 import { clientClock, type ClockBase, type TableClientOptions } from './clientclock';
 import type { LateScope } from './clientmoves';
-import type { CeremonyRecord, GapStart, PlayRecord, RunScope, SentAction, SerializedClient } from './clientrecords';
+import type { CeremonyRecord, CommitSetRecord, GapStart, PlayRecord, RunScope, SentAction, SerializedClient } from './clientrecords';
 import type { AuditStatus, LateTurnRecord, PassedClaimRecord } from './clientwords';
 
 export interface ChatLine {
@@ -166,9 +166,11 @@ export abstract class ClientCore {
    * The commitment sets this client was shown, one per hand (a hand's is cleared by each new attempt at its deal), for
    * the last few hands (`MAX_HAND_RECORDS`; never the hand this client is on). A set is kept under the hand it names: a
    * frame about another hand neither replaces nor empties it, so the set this client revealed against is the one the
-   * audit is held to (`setFor`).
+   * audit is held to (`setFor`). Each notes the attempt it was published for (`attempt`), and whether the server said
+   * another device held the seat after it came, before the deal (`away`; `seated`: how long this device then waited for
+   * the deal, seated again, as `AttemptRecord.seated`): see `setOfOtherAttempt`.
    */
-  protected commitSets: Array<{ hand: number; commits: Commitment[] }> = [];
+  protected commitSets: CommitSetRecord[] = [];
   /** Hand our current secret was committed for. */
   protected commitHand: number | null = null;
   /**
@@ -360,6 +362,12 @@ export abstract class ClientCore {
    */
   protected kickedLink: Link | null = null;
   /**
+   * The link a seat-taken notice (`disconnected`) came on. After the notice an honest host sends that link only answers to
+   * pings and errors that refuse no move (`not_seated`), so a frame about the table there fails the hand on show. (Not the
+   * link a welcome said another device had held the seat on: the table seats that link, `takenElsewhere`.)
+   */
+  protected noticeLink: Link | null = null;
+  /**
    * The link the table took this seat away on (`error` `evicted`): an honest server takes an evicted connection out of the
    * room, so nothing about the table comes on it after that. Any frame there fails the hand on show and is not taken.
    */
@@ -378,6 +386,20 @@ export abstract class ClientCore {
   /** The last state frame of the link in use: its hand and turn. */
   protected linkShown: { epoch: number; hand: number; tc: number } | null = null;
   /**
+   * The first state of the latest turn a link brought (its epoch, the host's clock era, the hand and turn), and when it
+   * came on this device's clock (in the run of its clock `seg`): a state of that turn sent again (a seat going into its
+   * bank) does not move it (`checkStall`). Kept for this run of the app only.
+   */
+  protected turnFirst: { epoch: number; era: number; hand: number; tc: number; at: number; seg: number } | null = null;
+  /** The link epoch whose opening brought a restart notice (`restored`): a restored table may deal a hand again there. */
+  protected restoredOn = -1;
+  /**
+   * The hand whose deal this device waits for (it holds a record of its ceremony, and no state or end of it came), and when,
+   * on this device's clock (in the run of its clock `seg`), it last heard about that ceremony or was welcomed: within the
+   * protocol's ceremony window of then the table moves the deal on and says so (`checkDealWait`). This run only.
+   */
+  protected dealWait: { hand: number; at: number; seg: number } | null = null;
+  /**
    * Link epochs that ended by this device's own doing, or with its record in doubt: it left the
    * table, its seat was opened on another device, or the app restarted. What the table played for
    * the seat after one of them is noted, never judged: the table plays at once for a player who left.
@@ -395,6 +417,12 @@ export abstract class ClientCore {
   protected viewEpoch = -1;
   /** Epoch in which this client last watched a hand end (or first sat down): no link loss since means it saw everything after. */
   protected quietSince = -1;
+  /**
+   * `quietSince` was set by a welcome that found no match on this client (its first welcome at the table, in this run or in
+   * the run whose record it was restored from): the client knows nothing of the table before it, as one with no record
+   * (`fresh`), so the first deal it hears of may be under way. This run only.
+   */
+  protected quietAtWelcome = false;
   /**
    * The hand this client is on: the one it was last asked to commit to or shown, until that hand's
    * result arrives. While it is set, the table has no business with any other hand.
@@ -435,9 +463,10 @@ export abstract class ClientCore {
   protected liveFailure: ClientState['audits'][number] | null = null;
   /**
    * Hands the host said it resumed from a snapshot after a restart, and the turn it resumed at
-   * (-1: before the deal). `undone`: this client had been shown more than that, and dropped it.
+   * (-1: before the deal). `undone`: this client had been shown more than that, and dropped it. `ids`: the restores the
+   * notice named (`restored.restore`), the one the table runs as now last.
    */
-  protected rewinds: Array<{ hand: number; tc: number; undone: boolean; again?: true }> = [];
+  protected rewinds: Array<{ hand: number; tc: number; undone: boolean; again?: true; ids?: string[] }> = [];
   /**
    * The hand on show (`activeHand`) when a restart notice last began a clock era: a server may announce one restart
    * per hand, so a second notice while the same hand is on show, for another hand, begins none (`noteRestore`).
@@ -445,6 +474,12 @@ export abstract class ClientCore {
   protected eraHand: number | null = null;
   /** How many clock eras restart notices began while `eraHand` was on show: at most `MAX_RESTART_ERAS` (`noteRestore`). */
   protected erasInHand = 0;
+  /**
+   * The hand on show, when a second restart notice in it said the table was restored at its result (it names the next hand
+   * before its deal, `noteRestore`): an honest host sends that result right behind the notice, before any other frame about
+   * a hand (`TableHost.onJoin`; `sendMissed` when it has moved on). Null: none owed. This run only.
+   */
+  protected resultOwed: number | null = null;
   /**
    * The link in use opened as a returning seat's does: its first frame was the `welcome`, and only the records of the
    * hands it missed (and frames that name no hand) have followed. A restarted table's notice comes here and nowhere
@@ -461,6 +496,83 @@ export abstract class ClientCore {
   protected lapseHand: number | null = null;
   /** The restored record did not show `lapseHand` as dealt: its deal was agreed, or may have begun, around the restart. */
   protected lapseDeal = false;
+  /**
+   * The hand whose set of commitments, holding another device's commitment for this seat, came to this run of the app while
+   * it held the seat, after the mark of a share another device may have made (`AttemptRecord.setHere`), with no word of
+   * another device since (`markElsewhere`). This run reveals nothing against that set, and every later attempt an honest
+   * table begins while this run holds the seat is asked of it or stood in, so a deal from a share this run holds no record
+   * of is not one a lost record explains (`forgot`, clientaudit.ts). This run only.
+   */
+  protected setHereRun: number | null = null;
+  /**
+   * The same for a wait: this run, seated again after that mark, still waited for the hand's deal two ceremony windows
+   * after its welcome (`AttemptRecord.seated`), so the attempt dealt began after this run held the seat, or was asked of it.
+   * This run only.
+   */
+  protected seatedRun: number | null = null;
+  /**
+   * When, on this device's clock (in the run of its clock `seg`), this run was first welcomed to the seat with no word of
+   * another device holding it since (`markElsewhere` clears it), whatever links ended between, and whatever the table said
+   * of them (an eviction says the seat had no device, not that another device held it): a welcome that came after another
+   * device held the seat says so (`welcome.elsewhere`, its count of handovers), so from then on this device held the seat,
+   * seated or away. The wait for a deal after the mark of a share another device may have made is measured from here
+   * (`checkSeatedBack`), not from the latest welcome, so a server that ends the link every few seconds cannot keep that
+   * wait short. A table restored since says so, and the wait starts again from the welcome of the link its notice came on,
+   * but only for a notice of a new restart of the hand the wait is for (one the client counts, `noteRestore`): a notice
+   * repeated on every link, or one naming another hand, costs the server nothing. This run only.
+   */
+  protected seatedSince: { at: number; seg: number } | null = null;
+  /**
+   * Pings this run sent while it held the seat and waited for a deal past one ceremony window (`waitingPast`), by the `at`
+   * each carried, with the hand waited for and the run of this device's clock: each is dropped when its answer comes. One
+   * still unanswered when a frame of that hand's play comes marks the hand (`hushed`). This run only.
+   */
+  protected readonly waitPings = new Map<number, { hand: number; seg: number }>();
+  /**
+   * The hands (the last few) whose deal came while a ping this device sent during its wait for that deal, more than one
+   * ceremony window into the wait, had gone unanswered for longer than an honest link's round trip (`RTT_ALLOW_MS`): the
+   * waits that would fail a held deal (`checkDealWait`, `checkSeatedBack`) are measured only by the table's answers, so
+   * a table that stops answering once the wait has begun turns them off. The hand is amber (`AUDIT_CAVEATS.waitUnanswered`).
+   */
+  protected hushed: number[] = [];
+  /**
+   * The link epoch on which this device, seated, learned that every attempt of a deal the table begins from then on is
+   * asked of it there first: the table answered a ping it sent after its join with no frame about a hand before (the table
+   * then had no deal under way that it was owed a word about), or it was shown a result there (the next hand begins while
+   * it is seated), or it was asked to commit there (a restart begins the next attempt). An honest host sends a seat it has
+   * a link to the commit request of each attempt it begins, then any stand-in notice (`TableHost.beginHand`), and stands a
+   * seat in without asking only for an attempt that began while the seat had no link, saying so right behind the welcome
+   * of its next one. So a stand-in notice on that link for an attempt not asked there (`askedOn`) is the server's own
+   * making: it kept the request from this device, to deal from a share it made for the seat.
+   */
+  protected askOwedOn = -1;
+  /**
+   * The hand whose deal wait a `ceremony_failed` error moved (`waitRetry`), since the last commit request or welcome: an honest
+   * table follows the error with a new attempt, and asks this seat, connected, to commit to it, before it can give up again.
+   * A second error with no commit request in between moves nothing.
+   */
+  protected retryMoved: number | null = null;
+  /**
+   * The link epoch on which a reveal request may still restart the deal wait: set by a welcome and by a set of commitments
+   * newly held, taken by the first reveal request after it. An honest host sends the reveal request right behind the set,
+   * once per attempt, and again only right behind a welcome; one sent again on a link in use moves nothing.
+   */
+  protected revealWaitOn = -1;
+  /**
+   * The link epoch on which a stand-in notice for an attempt this device was already told of may still restart the deal
+   * wait: set by a welcome that answers a join, taken by the first such notice after it. An honest host tells a returning
+   * seat again right behind the welcome; one told again on a link in use moves nothing. (Its own mark, not the reveal
+   * request's: a stood-in device may be sent no reveal request, and the set it is sent arms that mark again.)
+   */
+  protected standInWaitOn = -1;
+  /**
+   * The link epoch of a join not yet answered by a welcome (`join`). A welcome answers a join: the first welcome of a link,
+   * or one behind a join sent on it since, may move the deal waits; another welcome on a link in use moves nothing (an
+   * honest host sends a welcome only in answer to a join, and the app joins once per link).
+   */
+  protected welcomeOwedOn = -1;
+  /** The latest commit request on a link: its epoch, hand and attempt (`askOwedOn`). */
+  protected askedOn: { epoch: number; hand: number; attempt: number } | null = null;
   protected readonly listeners = new Set<(s: ClientState) => void>();
   protected unsubMessage: Unsubscribe = () => undefined;
   protected unsubClose: Unsubscribe = () => undefined;
@@ -511,10 +623,12 @@ export abstract class ClientCore {
   protected lateWelcome: Array<{ hand: number; from: number; stamp: number; era: number; seg: number; welcomeAt: number; after: number }> = [];
   /** The link epoch on which the table answered a ping sent after this client's join there (`joinOut`). */
   protected pongOn = -1;
-  /** The link this client last sent a `join` on, that frame's place among the frames this run sent (`outCount`), and when it went. */
-  protected joinOut: { epoch: number; out: number; at: number } | null = null;
+  /** The link this client last sent a `join` on, that frame's place among the frames this run sent (`outCount`), and when it went (in the run of this device's clock `seg`). */
+  protected joinOut: { epoch: number; out: number; at: number; seg: number } | null = null;
   /** The link epoch on which a frame about a hand came (a deal under way, a state, a result): see `runFromHand`. */
   protected handFrameOn = -1;
+  /** The link epoch on which a pong came after the welcome: what an honest host sends right behind its welcome came before it. */
+  protected pongWelcomedOn = -1;
   /**
    * The first hand this run of the app saw begin, or could tell would begin, while it held the seat: it saw the hand
    * before it end, or the table had no hand under way when it welcomed this run (its welcome and the answer to the ping
@@ -559,6 +673,15 @@ export abstract class ClientCore {
   /** The run of this device's clock (see `clientClock`): it moves on when the clock follows the wall across a sleep. */
   protected seg(): number {
     return (this.now as unknown as { segment?: number }).segment ?? 0;
+  }
+
+  /**
+   * Whether this device's clock is steady: not the bare wall clock of a runtime with no monotonic clock (`clientClock`),
+   * which a step of the device's clock moves. The checks that measure a long wait on it (`checkStall`, `checkDealWait`,
+   * `checkSeatedBack`) need one: on the wall clock alone a step forward would look like a wait the table never made.
+   */
+  protected steadyHere(): boolean {
+    return (this.now as unknown as { unsteady?: boolean }).unsteady !== true;
   }
 
   /** Send a frame on the link in use; returns its place among the frames this run has sent (`outCount`). */
@@ -642,6 +765,11 @@ export abstract class ClientCore {
   /** The commitment set this client holds for hand `h` (null: none). */
   protected setFor(h: number): Commitment[] | null {
     return this.commitSets.find((x) => x.hand === h)?.commits ?? null;
+  }
+
+  /** The record of the commitment set this client holds for hand `h` (null: none). */
+  protected setRecord(h: number): CommitSetRecord | null {
+    return this.commitSets.find((x) => x.hand === h) ?? null;
   }
 
   protected playFor(hand: number): PlayRecord {

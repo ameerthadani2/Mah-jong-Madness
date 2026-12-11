@@ -90,6 +90,48 @@ describe('TablePersister', () => {
     expect(tableStatus(host)).toBe('playing');
   });
 
+  it('shows a hand’s result only once the hand-end snapshot is written, so a restart never restores a table to before a result a player saw', async () => {
+    const mem = createMemoryRepos().tableSnapshots;
+    // Slow storage: each write lands 3 s after it starts.
+    const slow: TableSnapshotsRepo = { ...mem, save: async (r) => (await new Promise((ok) => setTimeout(ok, 3_000)), mem.save(r)) };
+    const { rooms, repo } = setup(slow);
+    const code = rooms.createHostedRoom({ rules: { handsPerMatch: 2 } });
+    const alice = seat(rooms, code);
+    const host = rooms.hostedTable(code)!;
+    host.start();
+    playHand(host, alice);
+    expect(host.phase).toBe('hand_over');
+    // The hand is over at the table, but its result has not gone out: the write is on its way.
+    await vi.advanceTimersByTimeAsync(0);
+    expect(alice.state.lastResult).toBeNull();
+    expect((await mem.get(code))?.snapshot && ((await mem.get(code))!.snapshot as SerializedHost).phase).not.toBe('hand_over');
+    // The write lands (behind any write already in flight), and only then is the result shown, with the intermission.
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(((await repo.get(code))!.snapshot as SerializedHost).phase).toBe('hand_over');
+    expect(alice.state.lastResult).not.toBeNull();
+    expect(alice.state.intermissionDeadline).not.toBeNull();
+  });
+
+  it('a store that never answers holds a result back at most 5 s, then shows it all the same', async () => {
+    const mem = createMemoryRepos().tableSnapshots;
+    let hang = false;
+    const stuck: TableSnapshotsRepo = { ...mem, save: (r) => (hang ? new Promise(() => undefined) : mem.save(r)) };
+    const { rooms, persister } = setup(stuck);
+    const code = rooms.createHostedRoom({ rules: { handsPerMatch: 2 } });
+    const alice = seat(rooms, code);
+    const host = rooms.hostedTable(code)!;
+    host.start();
+    hang = true;
+    playHand(host, alice);
+    expect(host.phase).toBe('hand_over');
+    await vi.advanceTimersByTimeAsync(4_900);
+    expect(alice.state.lastResult).toBeNull();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(alice.state.lastResult).not.toBeNull();
+    expect(persister.resultsReleasedUnwritten).toBe(1);
+    expect(persister.status().resultsReleasedUnwritten).toBe(1);
+  });
+
   it('flushes every table on demand, and marks a closed room finished so it is never restored', async () => {
     const { rooms, persister, repo } = setup();
     const a = rooms.createHostedRoom();

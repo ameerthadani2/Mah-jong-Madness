@@ -27,6 +27,21 @@ export type RestartCause = 'no_reveal' | 'disconnect' | 'host_restarted';
  */
 export const CLOCK_FRAME_MS = 3_000;
 
+/**
+ * The protocol's ceremony window: each step of a deal's ceremony (the commit request, then the commitments and the reveal
+ * request) lasts at most this long. When it runs out the table moves on (it makes the share of a seat that did not commit,
+ * deals, or starts the ceremony again, blaming the seats that did not reveal) and tells every seat: a seat waiting for a
+ * deal hears something about it within this window (and the table's tick) of the last ceremony frame it got, or of its
+ * welcome. The table client holds a table to it (`checkDealWait`); it is fixed by the protocol, not by the server.
+ */
+export const CEREMONY_WINDOW_MS = 10_000;
+
+/**
+ * After a failed ceremony (the `ceremony_failed` error, once a hand's attempts ran out), how long the table waits before it
+ * tries the hand again (ms): it then asks every seat it has a link to to commit (`TableHost.tick`), on its next tick.
+ */
+export const CEREMONY_RETRY_MS = 5_000;
+
 export const RESTART_CAUSES: readonly RestartCause[] = ['no_reveal', 'disconnect', 'host_restarted'];
 
 /** One abandoned ceremony attempt: which attempt failed, the seats it names (0–3, humans only) and why. */
@@ -119,8 +134,11 @@ export type HostMessage =
    * To a returning seat, while the hand lasts: this table was restored from a saved snapshot (the
    * server restarted). `handNumber` is the hand it resumed and `turnCounter` the turn it resumed
    * at; -1 means before that hand was dealt. Anything the seat was shown beyond that point is void.
+   * `restore` names this start from a snapshot (random, new each time the table is restored; an
+   * older host leaves it out): the same notice sent again on a rejoin carries the same name, so a
+   * second restore to before the same deal is told apart from a repeat.
    */
-  | { t: 'restored'; handNumber: number; turnCounter: number }
+  | { t: 'restored'; handNumber: number; turnCounter: number; restore?: string }
   /** `turnCounter`: on a refused action, the turn the player acted on (as it sent it). */
   | { t: 'error'; code: string; message: string; turnCounter?: number }
   /** A seat's quick phrase: `text` is the phrase id, which each app shows in its reader's language. */

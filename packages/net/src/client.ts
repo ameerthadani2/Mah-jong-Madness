@@ -30,7 +30,7 @@ import { keptAudit, MOVE_REFUSALS } from './intake';
 import { isFrame, type Transport, type Unsubscribe } from './transport';
 import { BANK_ROUND_MS, MAX_PAUSES, MAX_PING_SCOPES, MAX_PINGS, MAX_RUN_SCOPES, ownClockFrom, type OwnClock, type TableClientOptions } from './clientclock';
 import { clockTrack, isBotSkill, ownRun, streakEnd } from './clientmoves';
-import { cleanCeremony, cleanJournal, cleanPlay, cleanRunScope, CLIENT_SNAPSHOT_VERSION, fitRecord, lastAuditOf, isCommitSet, isInt, isLateTurnRecord, isObject, isPassedClaimRecord, journalEntry, MAX_SENT, openOtherDevice, savedPlay, withSum, type GapStart, type RunScope, type SentAction, type SerializedClient } from './clientrecords';
+import { cleanCeremony, cleanJournal, cleanSetMarks, isRestoreId, cleanPlay, cleanRunScope, CLIENT_SNAPSHOT_VERSION, fitRecord, lastAuditOf, isCommitSet, isInt, isLateTurnRecord, isObject, isPassedClaimRecord, journalEntry, MAX_SENT, openOtherDevice, savedPlay, withSum, type GapStart, type RunScope, type SentAction, type SerializedClient } from './clientrecords';
 import type { AuditCheck } from './clientwords';
 import { MAX_AUDITS, MAX_HAND_RECORDS, MAX_RESTART_ERAS, type RedHand, type ClientState } from './clientcore';
 import { ClientFrames } from './clientframes';
@@ -38,13 +38,22 @@ import { ClientFrames } from './clientframes';
 export { AUDIT_CAVEATS, AUDIT_FAILURES, auditFailure, caveatKey, failureKey, type AuditCaveat, type AuditCheck, type AuditFailure, type AuditStatus, type LateTurnRecord, type PassedClaim, type PassedClaimRecord } from './clientwords';
 export { MAX_AUDITS, type ChatLine, type ClientState, type RedHand } from './clientcore';
 export { MOVE_SLACK_MS } from './clientreplay';
-export { clientClock, SILENT_ANSWER_MS, steadyClock, type KeptRecord, type OwnClock, type TableClientOptions } from './clientclock';
+export { clientClock, SILENT_ANSWER_MS, STALL_SLACK_MS, steadyClock, type KeptRecord, type OwnClock, type TableClientOptions } from './clientclock';
 export { tableRule } from './clientmoves';
 export { CLIENT_SNAPSHOT_VERSION, type JournalEntry, type SerializedClient } from './clientrecords';
 
 /** How many failures of a red hand, and how many characters of each, the list kept apart from the record holds. */
 const RED_FAILURES = 8;
 const RED_FAILURE_CHARS = 300;
+
+/**
+ * A frame about the table: anything but the answers a table gives a link that holds no seat (a pong, or an error that
+ * refuses no move), which say nothing about the table.
+ */
+function tableFrame(m: { t: string }): boolean {
+  const code = (m as { code?: unknown }).code;
+  return m.t !== 'pong' && !(m.t === 'error' && !(typeof code === 'string' && MOVE_REFUSALS.has(code)));
+}
 
 export function transportLink(transport: Transport, hostPeerId: string): Link {
   return {
@@ -192,7 +201,7 @@ export class TableClient extends ClientFrames {
     this.secret = d.secret;
     // (A record saved before the sets were kept per hand holds one set, under `commits` and `commitsHand`.)
     const sets = Array.isArray(d.commitSets) ? d.commitSets : d.commits && isInt(d.commitsHand) ? [{ hand: d.commitsHand, commits: d.commits }] : [];
-    this.commitSets = sets.filter((x) => isObject(x) && isInt(x.hand) && isCommitSet(x.commits)).map((x) => ({ hand: x.hand, commits: x.commits.map((c) => ({ seat: c.seat, hash: c.hash })) }));
+    this.commitSets = sets.filter((x) => isObject(x) && isInt(x.hand) && isCommitSet(x.commits)).map((x) => ({ hand: x.hand, commits: x.commits.map((c) => ({ seat: c.seat, hash: c.hash })), ...cleanSetMarks(x) }));
     this.commitHand = d.commitHand;
     this.aheadOf = isInt(d.aheadOf) ? d.aheadOf : null;
     this.standInHand = d.standInHand;
@@ -224,7 +233,7 @@ export class TableClient extends ClientFrames {
     // (A record saved before the flag was kept says so by the audits it holds of this match.)
     const matchFailed = st.matchFailed === true || this.state.audits.some((a) => isObject(a) && a.status === 'failed' && isObject(a.audit) && a.audit.matchId === this.state.matchId);
     this.state = { ...this.state, matchFailed, matchEndVerified: this.matchEnded && !this.chainGap && !this.missedMoves && !matchFailed && this.state.matchOver };
-    this.rewinds = Array.isArray(d.rewinds) ? d.rewinds.filter((x) => isObject(x) && isInt(x.hand) && isInt(x.tc)).map((x) => ({ hand: x.hand, tc: x.tc, undone: x.undone === true, ...(x.again === true ? { again: true as const } : {}) })) : [];
+    this.rewinds = Array.isArray(d.rewinds) ? d.rewinds.filter((x) => isObject(x) && isInt(x.hand) && isInt(x.tc)).map((x) => ({ hand: x.hand, tc: x.tc, undone: x.undone === true, ...(x.again === true ? { again: true as const } : {}), ...(Array.isArray(x.ids) && x.ids.length > 0 && x.ids.length <= 4 && x.ids.every(isRestoreId) ? { ids: x.ids.slice() as string[] } : {}) })) : [];
     this.eraHand = isInt(d.eraHand) ? d.eraHand : null;
     this.erasInHand = this.eraHand === null ? 0 : isInt(d.erasInHand) && d.erasInHand >= 1 ? Math.min(d.erasInHand, MAX_RESTART_ERAS) : 1;
     this.lapseHand = isInt(d.lapseHand) ? d.lapseHand : null;
@@ -247,6 +256,7 @@ export class TableClient extends ClientFrames {
     const whole = this.takeJournal(d);
     this.journalWhole = whole;
     this.elsewhereOpen = d.elsewhereOpen === true;
+    this.hushed = Array.isArray(d.hushed) ? d.hushed.filter(isInt).slice(-MAX_HAND_RECORDS) : [];
     // What this device did before the app stopped is not all on record (it may have left the table).
     this.noteOwnAbsence();
     this.lapse = true;
@@ -300,7 +310,7 @@ export class TableClient extends ClientFrames {
         this.trimHands(this.plays, MAX_HAND_RECORDS, (p) => p.hand);
       }
       if (play.sent.some((x) => x.seq === e.seq)) continue;
-      play.sent.push({ tc: e.tc, action: e.action, epoch: e.epoch, at: e.at, run: e.run, seg: e.seg, seq: e.seq });
+      play.sent.push({ tc: e.tc, action: e.action, epoch: e.epoch, at: e.at, run: e.run, seg: e.seg, seq: e.seq, ...(e.restore !== undefined ? { restore: e.restore } : {}) });
       if (play.sent.length > MAX_SENT) play.sent.splice(0, play.sent.length - MAX_SENT);
     }
     // In the order they were filed (moves filed without a journal, by an earlier build, before any that were).
@@ -371,6 +381,9 @@ export class TableClient extends ClientFrames {
     void _c;
     void _e;
     void _r;
+    // (A ping left unanswered during a wait for a deal, longer than an honest round trip, counts as never answered in the
+    // record: a run restored from it cannot take an answer to a ping it did not send, `noteWaitEnd`.)
+    const hushed = this.hushedOnRecord();
     return fitRecord({
       version: CLIENT_SNAPSHOT_VERSION,
       state: { ...state, audits: state.audits.slice(-MAX_AUDITS) },
@@ -382,7 +395,7 @@ export class TableClient extends ClientFrames {
       commitHand: this.commitHand,
       aheadOf: this.aheadOf,
       commitsHand: this.commitSets[this.commitSets.length - 1]?.hand ?? null,
-      commitSets: this.commitSets.map((x) => ({ hand: x.hand, commits: x.commits.map((c) => ({ ...c })) })),
+      commitSets: this.commitSets.map((x) => ({ ...x, commits: x.commits.map((c) => ({ ...c })) })),
       standInHand: this.standInHand,
       joinedHand: this.joinedHand,
       firstHand: this.firstHand,
@@ -424,6 +437,7 @@ export class TableClient extends ClientFrames {
       lapseDeal: this.lapseDeal,
       ...(this.seq > 0 ? { sentSeq: this.seq } : {}),
       ...(this.elsewhereOpen ? { elsewhereOpen: true as const } : {}),
+      ...(hushed.length > 0 ? { hushed } : {}),
       clock: { era: this.era, base: { ...this.clockBase }, lastStamp: this.lastStamp, ownAbsences: this.ownAbsences.slice(), gapVerdicts: this.gapVerdicts.slice(), runs: this.runScopes().map(withSum) },
     }, (h) => this.handsEnded.has(h));
   }
@@ -448,15 +462,24 @@ export class TableClient extends ClientFrames {
     this.unsubMessage = link.onMessage((m) => {
       // Not a frame at all (not an object with a type): dropped before anything reads it.
       if (!isFrame(m)) return;
-      // The seat was opened on another device on this link: this client takes nothing more from it (`kickedLink`).
-      if (this.state.kicked && this.kickedLink === link) return;
+      // The seat was opened on another device on this link: this client takes nothing more from it (`kickedLink`). Where the
+      // server said so on this link (`noticeLink`; not a welcome that said another device had held the seat, which seats
+      // this link), an honest host sends it nothing more about the table, only answers to pings and errors that refuse no
+      // move: anything else there was held back or made up, and fails the hand on show, as on a link the table took the
+      // seat away on (below).
+      if (this.state.kicked && this.kickedLink === link) {
+        if (this.noticeLink === link && tableFrame(m)) {
+          const problem = 'Host sent table frames on a connection where this device held no seat';
+          this.flag(this.activeHand(), problem);
+          this.failNow(problem);
+        }
+        return;
+      }
       // Nor from a link the table took the seat away on (`evictedLink`). A frame about the table there, a welcome included,
       // is the server's own making: it fails the hand on show. (Not the answers a table gives a link that holds no seat: a
       // pong, or an error that refuses no move. They say nothing about the table, and are not taken either.)
       if (this.evictedLink === link) {
-        const t = (m as { t: string }).t;
-        const code = (m as { code?: unknown }).code;
-        if (t !== 'pong' && !(t === 'error' && !(typeof code === 'string' && MOVE_REFUSALS.has(code)))) {
+        if (tableFrame(m)) {
           const problem = 'Host sent table frames on a connection where this device held no seat';
           this.flag(this.activeHand(), problem);
           // (No result of that hand comes to this client now: the failure is put on show at once.)
@@ -517,8 +540,9 @@ export class TableClient extends ClientFrames {
     const token = this.state.token ?? this.identity.token;
     const have = this.have();
     this.joinHave = { epoch: this.epoch, have };
+    this.welcomeOwedOn = this.epoch;
     const joinAt = this.now();
-    this.joinOut = { epoch: this.epoch, out: this.send({ t: 'join', name: this.name, avatar: this.avatar, wantSeat, token, userId: this.identity.userId, have, device: this.deviceId }), at: joinAt };
+    this.joinOut = { epoch: this.epoch, out: this.send({ t: 'join', name: this.name, avatar: this.avatar, wantSeat, token, userId: this.identity.userId, have, device: this.deviceId }), at: joinAt, seg: this.seg() };
     // A ping right behind the join, so the table's answer ties its clock to this device's from the first
     // frames of the link. Sent once `join` has returned: a transport that delivers at once must not be
     // entered again from inside it.
@@ -561,7 +585,10 @@ export class TableClient extends ClientFrames {
     const play = this.playFor(v.handNumber);
     const at = this.now();
     this.ran(at);
-    const filed: SentAction = { tc, action, epoch: this.epoch, at, run: this.runId, seg: this.seg(), ...(this.writeAhead ? { seq: ++this.seq } : {}) };
+    // (Under the latest restore of the table this client took a notice of for the hand, if it named one: `SentAction.restore`.)
+    const names = [...this.rewinds].reverse().find((x) => x.hand === v.handNumber)?.ids;
+    const restore = names?.[names.length - 1];
+    const filed: SentAction = { tc, action, epoch: this.epoch, at, run: this.runId, seg: this.seg(), ...(this.writeAhead ? { seq: ++this.seq } : {}), ...(restore !== undefined ? { restore } : {}) };
     play.sent.push(filed);
     if (play.sent.length > MAX_SENT) play.sent.splice(0, play.sent.length - MAX_SENT);
     const hook = this.writeAhead;
@@ -650,6 +677,12 @@ export class TableClient extends ClientFrames {
         from.push({ era: this.era, run: this.runId, seg, at });
         if (from.length > MAX_PING_SCOPES) from.shift();
       }
+    }
+    // (Sent while it waits for a deal past one ceremony window: kept until answered, `noteWaitEnd`.)
+    const wait = this.waitingPast(at);
+    if (wait !== null) {
+      this.waitPings.set(at, { hand: wait, seg });
+      if (this.waitPings.size > MAX_PINGS) this.waitPings.delete(this.waitPings.keys().next().value as number);
     }
     ping.out = this.send({ t: 'ping', at });
   }

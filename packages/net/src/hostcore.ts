@@ -18,14 +18,30 @@ export interface HostOptions {
   matchId?: string;
   /** Fill empty seats with bots when the match starts (default true). */
   fillWithBots?: boolean;
-  /** Clock source (ms). Defaults to clientClock(): it never steps back, and follows the wall clock only across a sleep or a forward jump of more than 1 s. */
+  /**
+   * Clock source (ms). Defaults to clientClock(): it never steps back, and follows the wall clock only across a sleep or a
+   * forward jump of more than 1 s. A forward step of the device's clock then ends turns early by that much, which players
+   * on other devices see as moves made for them before their time (red): a host that serves other devices takes
+   * `steadyClock()`, as the game server does. (The app's own table against bots runs host and player on one clock.)
+   */
   now?: () => number;
-  /** Delay before a bot acts, for a natural rhythm. 0 in tests. */
+  /**
+   * Delay before a bot acts, for a natural rhythm. 0 in tests. Keep it well under a few seconds: the table client takes a
+   * table that stands at one turn longer than the turn clock, a full bank and `STALL_SLACK_MS` for one that held its states
+   * back (`checkStall`).
+   */
   botDelayMs?: number;
   /** Scheduler used for bot delays; defaults to setTimeout. */
   schedule?: (fn: () => void, ms: number) => void;
   /** Seconds players get to confirm the next hand on the result screen. */
   intermissionSeconds?: number;
+  /**
+   * Called as a hand ends: the host shows no seat the hand's result, and deals no next hand, until `release` is called
+   * (at once, or later). A server that saves its tables calls it once the hand-end snapshot is written, so a table it
+   * restores after a crash is never behind a result a player was shown: a phone that saw a hand end and is then shown
+   * the same hand again fails the table, honest or not. Default: the result is shown at once.
+   */
+  holdResult?: (release: () => void) => void;
   /** Names used for bots. */
   botNames?: string[];
   /** Strength of bots at this table (default 'club'). */
@@ -160,6 +176,18 @@ export abstract class HostCore {
   protected readonly schedule: (fn: () => void, ms: number) => void;
   protected readonly fillWithBots: boolean;
   protected readonly intermissionMs: number;
+  /** `HostOptions.holdResult`. */
+  protected readonly holdResult?: (release: () => void) => void;
+  /** The ended hand's result is held back until the server says its snapshot is written (`holdResult`). */
+  protected resultHeld = false;
+  /**
+   * While the result is held back, every frame the host sends, in order, each going out once it is released
+   * (`releaseResult`); `null` stands for the result itself, to that peer, as seat `seat` (the seat it held when the host
+   * would have sent it). So each link gets the same frames in the same order as from a host that showed the result at
+   * once, only later: nothing (a move's refusal, a ping's answer, a `disconnected` when the seat moves to another device
+   * during the hold) overtakes the result it followed.
+   */
+  protected heldFrames: Array<{ peerId: string; msg: HostMessage | null; seat?: number }> = [];
   protected readonly botNames: string[];
   protected readonly localLinks = new Map<string, (msg: HostMessage) => void>();
   /** When each peer was last sent a frame other than a `pong`, on `now` (see `sendClockFrames`). */
@@ -199,6 +227,7 @@ export abstract class HostCore {
     this.schedule = opts.schedule ?? ((fn, ms) => void setTimeout(fn, ms));
     this.fillWithBots = opts.fillWithBots ?? true;
     this.intermissionMs = (opts.intermissionSeconds ?? 12) * 1000;
+    this.holdResult = opts.holdResult;
     this.botNames = opts.botNames ?? DEFAULT_BOT_NAMES;
     this.botSkill = opts.botSkill ?? opts.restore?.botSkill ?? 'club';
     this.isController = opts.isController;
@@ -254,9 +283,9 @@ export abstract class HostCore {
 
   /**
    * Set when this table was restored from a snapshot: the hand it resumed and the turn it resumed
-   * at (-1: before that hand was dealt). Every returning seat is told until that hand ends.
+   * at (-1: before that hand was dealt), and the restore's own name (`restore`). Every returning seat is told until that hand ends.
    */
-  protected restoredAt: { handNumber: number; turnCounter: number } | null = null;
+  protected restoredAt: { handNumber: number; turnCounter: number; restore: string } | null = null;
   protected pendingRestart = false;
   /** True while a round of ceremony messages is going out (see `announcing`). */
   protected ceremonyBusy = false;
@@ -282,6 +311,10 @@ export abstract class HostCore {
   }
 
   protected sendTo(peerId: string, msg: HostMessage): void {
+    if (this.resultHeld) {
+      this.heldFrames.push({ peerId, msg });
+      return;
+    }
     // (A pong is no reason to put off the seat's next clock frame: `sendClockFrames`.)
     if (msg.t !== 'pong') this.lastSent.set(peerId, this.now());
     if (msg.t === 'state') this.shown.set(peerId, { hand: msg.view.handNumber, tc: msg.view.turnCounter });

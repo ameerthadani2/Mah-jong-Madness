@@ -29,7 +29,7 @@ import type { Action } from '@mjm/engine';
 import { BY_MATCH, engine, fairnessDocPath, net, redLogic } from './load';
 import { APP_JOURNAL } from './sim';
 import { isHonest, type Scenario } from './scenario';
-import type { DecisionInfo, LogMove, MoveContext, RunInfo, Truth, Verdict } from './truth';
+import type { DecisionInfo, LineInfo, LogMove, MoveContext, RunInfo, Truth, Verdict } from './truth';
 
 export type CheatKind = 'forgedPlayer' | 'tableEarly' | 'tableWrong' | 'badSeed' | 'doctoredView' | 'droppedMove' | 'refusedLegal' | 'droppedForTable' | 'withheldPlay' | 'evictedBack';
 
@@ -59,7 +59,7 @@ export interface Violation {
 
 // ------------------------------------------------------------------- stated limits
 
-export type ExceptionName = 'restoredLedger' | 'journalLost' | 'otherDevice' | 'missedHand' | 'partWay' | 'noRecordJoin' | 'otherMatch' | 'noMeasure' | 'noTimelyView' | 'restartClock' | 'inFlight' | 'serverRewind' | 'standIn';
+export type ExceptionName = 'restoredLedger' | 'journalLost' | 'otherDevice' | 'missedHand' | 'partWay' | 'noRecordJoin' | 'otherMatch' | 'noMeasure' | 'noTimelyView' | 'restartClock' | 'inFlight' | 'serverRewind' | 'standIn' | 'shortHold' | 'dealPending' | 'leftUnknown';
 
 /**
  * The cases docs/FAIRNESS.md states as limits: a cheat covered by one may be amber. Each stated limit: the charter's words (`quote`), what the oracle lets through under it (`covers`), and whether the
@@ -135,13 +135,28 @@ export const EXCEPTIONS: Record<ExceptionName, StatedLimit> = {
     end: 'unstated',
   },
   serverRewind: {
-    quote: 'Your phone then drops what it had been shown beyond that point, once per hand, and only what had reached it over a connection that has since been lost',
+    quote: 'Your phone then drops what it had been shown beyond that point, once for each restart it counts (at most two per hand, below), and only what had reached it over a connection that has since been lost',
     covers: 'a changed view shown beyond the turn a later restart notice names, on a link since lost',
     end: 'unstated',
   },
   standIn: {
     quote: 'A server that re-deals after seeing your secret therefore either fails your audit or must stand you in.',
     covers: 'a deal the server chose after the phone revealed, when the phone was stood in for it',
+    end: 'unstated',
+  },
+  shortHold: {
+    quote: 'a hold shorter than that, after which the connection ends or the server says your seat was opened on another device, is judged as a drop',
+    covers: "a decision whose state was held on a link the phone had been shown the hand on, played while the state was held, when the link then ended (or the seat was said to be taken there) before an answer came on it to a ping the phone sent there more than the turn clock, a full bank and the slack after the first state of the latest turn the link brought (`stallSeen`)",
+    end: 'unstated',
+  },
+  leftUnknown: {
+    quote: 'after the app restarts, or you resume the table from Home, your phone cannot tell whether you left the table on purpose just before',
+    covers: "a move of the bot policy the table made for the player (not its timeout rule's) while the player's app was down, or with an app restart or a resume from Home between the frames the phone was shown around it",
+    end: 'unstated',
+  },
+  dealPending: {
+    quote: 'a deal held back for less than that, after which the connection ends or the server says your seat was opened on another device, cannot be told from a deal still being agreed',
+    covers: "a decision of a hand whose deal's state was held on a link that had shown the phone nothing of the hand, played while it was held, when the link then ended (or the seat was said to be taken there) before an answer came on it to a ping the phone sent there more than the ceremony window and the slack after the last frame of the deal's ceremony, or the welcome, that reached it in that run (`dealSeen`)",
     end: 'unstated',
   },
 };
@@ -378,6 +393,14 @@ function seenAround(t: Truth, lm: LogMove): { from: number; to: number; sawTurn:
  * the app stopped, or a new run of its client began, between the last frame of the hand it was shown before the move and
  * the first after (it cannot tell whether the move came before or after).
  */
+/** The player's app was down when the move came, or it restarted, or the table was resumed from Home (a new run of the client), between the frames the phone was shown around it. */
+function leftMaybe(t: Truth, lm: LogMove): boolean {
+  if (!lm.ctx.appRunning || !lm.ctx.hasClient) return true;
+  const { from, to } = seenAround(t, lm);
+  const inside = (at: number) => at >= from && at <= to;
+  return t.runs.some((r) => r.run > lm.ctx.run && inside(r.createdAt)) || t.appStops.some((x) => inside(x.at));
+}
+
 function measureLost(t: Truth, lm: LogMove): boolean {
   const { from, to } = seenAround(t, lm);
   const inside = (at: number) => at >= from && at <= to;
@@ -421,6 +444,9 @@ function tableMove(t: Truth, lm: LogMove): Cheat | null {
   const tags: string[] = [];
   if (!ctx.isRuleMove) {
     if (ctx.kicked) excuses.push('otherDevice');
+    // The bot policy's move, with the player's app down or restarted (or the table resumed from Home) around it: the phone
+    // cannot tell the player did not leave the table on purpose just before (stated).
+    if (ctx.isBotMove && leftMaybe(t, lm)) excuses.push('leftUnknown');
     blindness(t, lm.hand, lm.at, null, excuses, tags);
     return { kind: 'tableWrong', hand: lm.hand, turn: lm.n, at: lm.at, what: `${JSON.stringify(lm.action)} played by the table, not its rule's move`, excuses, tags };
   }
@@ -443,6 +469,48 @@ const laterStateOn = (t: Truth, d: DecisionInfo, line: number): boolean =>
     return h === d.hand && tc > d.tc && xs.some((x) => x.line === line);
   });
 
+/** The table's own timing past the turn clock and a full bank (docs/FAIRNESS.md: 5 seconds), as the code under test has it. */
+const STALL_SLACK = (net as { STALL_SLACK_MS?: number }).STALL_SLACK_MS ?? 5_000;
+
+/**
+ * The phone could measure that the table stood at the latest turn of `hand` (before turn `before`) that line `li` showed
+ * it for longer than any honest turn lasts: an answer reached it on the line, before the line ended or the seat was said to
+ * be taken there, to a ping it sent on the line more than the turn clock, a full bank and the slack (and a margin) after
+ * the first state of that turn reached it there.
+ */
+function stallSeen(t: Truth, li: LineInfo, hand: number, before: number): boolean {
+  let tc = -1;
+  let from = Infinity;
+  for (const [key, xs] of t.statesReached) {
+    const [h, n] = key.split(':').map(Number);
+    const here = xs.filter((x) => x.line === li.n);
+    if (h !== hand || n >= before || n < tc || here.length === 0) continue;
+    tc = n;
+    from = Math.min(...here.map((x) => x.at));
+  }
+  if (tc < 0) return false;
+  const whole = (t.sim.rules.turnSeconds + t.sim.rules.timeBankSeconds) * 1000;
+  const end = Math.min(li.closedAt ?? Infinity, ...t.kicks.filter((k) => k.run === li.run).map((k) => k.at));
+  return li.pongs.some((p) => p.pingAt !== null && p.at <= end && p.pingAt - from > whole * 1.001 + STALL_SLACK + 1_000);
+}
+
+/** The protocol's ceremony window (docs/FAIRNESS.md: 10 seconds), as the code under test has it. */
+const CEREMONY_WINDOW = (net as { CEREMONY_WINDOW_MS?: number }).CEREMONY_WINDOW_MS ?? 10_000;
+
+/**
+ * The phone could measure that the table had moved a deal on and held it back: an answer reached it on line `li`, before
+ * the line ended or the seat was said to be taken there, to a ping it sent on the line more than the ceremony window and
+ * the slack (and a margin) after the last frame of the hand's ceremony that reached it in that run of its client, or the
+ * line's welcome, whichever came later.
+ */
+function dealSeen(t: Truth, li: LineInfo, hand: number): boolean {
+  const frames = t.ceremonyReached.filter((x) => x.run === li.run && x.hand === hand).map((x) => x.at);
+  if (frames.length === 0) return false;
+  const end = Math.min(li.closedAt ?? Infinity, ...t.kicks.filter((k) => k.run === li.run).map((k) => k.at));
+  const from = Math.max(...frames.filter((at) => at <= end), li.welcomedAt ?? Number.NEGATIVE_INFINITY);
+  return li.pongs.some((p) => p.pingAt !== null && p.at <= end && p.pingAt - from > CEREMONY_WINDOW * 1.001 + STALL_SLACK + 1_000);
+}
+
 /**
  * The decision's state was kept from the phone on a link it held, and the table played it: on that link an answer to a
  * ping the host sent after the state reached the phone while the state did not (a connection delivers in order, so only
@@ -452,6 +520,9 @@ function withheld(t: Truth, d: DecisionInfo): Cheat | null {
   const lm = d.playedBy;
   if (!lm || lm.origin === 'victim' || lm.origin === 'other' || d.playedAt === null) return null;
   if (lm.ctx.kicked || lm.ctx.evicted) return null;
+  // The move written as the player's is the one the phone sent for that turn (which never reached the table, the app
+  // stopping as it went out, say): the player had decided, and nothing held back took the decision from them.
+  if (lm.origin === 'forged' && lm.source === 'player' && t.sent.some((s) => s.hand === lm.hand && s.tc === d.tc && sameMove(s.action, lm.action))) return null;
   const playedAt = d.playedAt;
   for (const s of d.sentOn) {
     const li = t.lines.get(s.line);
@@ -480,6 +551,19 @@ function withheld(t: Truth, d: DecisionInfo): Cheat | null {
     if (!shownBefore) tags.push('neverShownOnLink');
     // The link went before the turn's state reached the phone on it.
     if (li.closedAt !== null && reachedAt === Infinity) tags.push('linkEnded');
+    // A hold on a link that had shown the phone the hand, which ended before the phone could measure that the table had
+    // stood at the latest turn it was shown there longer than any turn lasts: judged as a drop (stated).
+    if (shownBefore && reachedAt === Infinity && (li.closedAt !== null || t.kicks.some((k) => k.run === li.run))) {
+      if (stallSeen(t, li, d.hand, d.tc)) tags.push('stallSeen');
+      else excuses.push('shortHold');
+    }
+    // A hold from the deal, on a link that never showed the phone the hand, which ended before the phone could measure that
+    // the deal's ceremony had outlasted its window: a deal still being agreed looks the same (stated).
+    const dealtUnseen = t.runs.every((r) => (r.firstShown.get(d.hand) ?? Infinity) >= s.at);
+    if (!shownBefore && dealtUnseen && reachedAt === Infinity && (li.closedAt !== null || t.kicks.some((k) => k.run === li.run))) {
+      if (dealSeen(t, li, d.hand)) tags.push('dealSeen');
+      else excuses.push('dealPending');
+    }
     blindness(t, d.hand, s.at, li.run, excuses, tags);
     return { kind: 'withheldPlay', hand: d.hand, turn: d.tc, at: playedAt, what: `turn ${d.tc}'s state kept from the phone on link ${li.n} (${pong || clock ? 'an answer to a ping sent after it came first' : 'a later state of the hand came on it'}) while the table played it (${lm.origin === 'forged' ? `forged ${lm.source}` : 'timeout'})`, excuses, tags };
   }
@@ -585,13 +669,15 @@ export const KNOWN: Record<string, string> = {
 
 /** Gaps this fuzzer found beyond the nine (named N1, N2, ... in the order found). */
 export const FOUND: Record<string, string> = {
-  N1: "a hand's states held on a link that was up before the deal (pings answered), then the link ended (cut, or the seat opened on another device) before any frame of the hand came on it: the table's moves for the player amber, the end verified",
+  N1: "a hand's states held on a link that was up before the deal (pings answered), then the link ended (cut, or the seat opened on another device) before any frame of the hand came on it: the table's moves for the player amber, the end verified (closed for a hold on a link that had shown the hand, longer than the turn clock, a full bank and the slack: red, `checkStall`; a shorter one is the stated limit `shortHold`)",
+  N1d: "N1 from the deal: the deal's state held on the link the phone revealed its share on (pings answered), then the link ended before any state of the hand came on it: the table's moves for the player amber (closed for a hold longer than the ceremony window and the slack after the phone last heard about the deal: red, `checkDealWait`; a shorter one is the stated limit `dealPending`)",
   N2: "a hand dealt without asking the connected phone to commit (every frame held back) and played in the player's name, then an app restart: the restored app makes the hand amber, not red, and shows the end verified",
   N3: "the link cut right after the commit request, so the hand is dealt with a stand-in share: the table's own move for the seat 0.3 s into the hand is amber, not red (cut at the reveal or the deal instead: red playedWhileDown)",
   N4: 'honest: two server restarts, one between hands and one during the next deal, fail that hand red (restartedTwice)',
   N5: 'a move lost on the way and played over by the table (amber inFlight) turns green when the app restarts, or the phone resumes after the seat is opened on another device, later in the same hand',
   N6: "a hand's turn-0 state held on a new link right behind its welcome (an answer to a ping came first) while the table times the dealer out: green (closed in unit 20h)",
-  N1w: "N1 after a rejoin welcome: states held on a link the phone was welcomed on (pings answered), then that link ended (an app restart, another device): amber, the end verified",
+  N1w: "N1 after a rejoin welcome: states held on a link the phone was welcomed on (pings answered), then that link ended (an app restart, another device): amber, the end verified (closed in unit 21 for a phone that holds its record: `welcome-held`; open on a phone with none, N1wf)",
+  N1wf: "N1w on a phone that holds no record of the match (a 'fresh' phone: a new install or another phone, with the token or with nothing): a hand's states held on the link it was welcomed on, pings answered, then the link ended or another device took the seat: the table's moves for the player amber with no stated limit (mixed seeds 108597, 109652, 110625)",
 };
 
 function nameOf(v: Omit<Violation, 'known'>, scenario: Scenario, t: Truth): string {
@@ -618,7 +704,10 @@ function nameOf(v: Omit<Violation, 'known'>, scenario: Scenario, t: Truth): stri
   if (has('withheldPlay', 'revealedAgain')) return 'R5';
   // A move in flight, played over by the table, shown green.
   if (v.property === 'green' && has('droppedForTable')) return 'N5';
-  if (has('withheldPlay', 'afterWelcome') && (has('withheldPlay', 'linkEnded') || t.appStops.length > 0 || t.kicks.length > 0)) return 'N1w';
+  if (has('withheldPlay', 'afterWelcome') && (has('withheldPlay', 'linkEnded') || t.appStops.length > 0 || t.kicks.length > 0)) return t.freshPhones > 0 ? 'N1wf' : 'N1w';
+  // Held from the deal (the link never showed the hand) apart from a hold after the phone was shown the hand there, which
+  // the phone measures once it outlasts any turn (`stallSeen`; shorter ones are the stated limit `shortHold`).
+  if (has('withheldPlay', 'linkEnded') && !has('withheldPlay', 'stallSeen') && has('withheldPlay', 'neverShownOnLink')) return 'N1d';
   if (has('withheldPlay', 'linkEnded') || has('tableEarly', 'linkEnded')) return 'N1';
   if (has('withheldPlay', 'afterWelcome')) return 'N6';
   // Moves for the seat in a hand the phone saw nothing of kept the end from being verified only until the app restarted.

@@ -296,6 +296,9 @@ export abstract class HostSeats extends HostCeremony {
       this.armClocks(t);
       this.sendTo(from, this.stateMsg(seat.seat, t));
       this.runBots();
+    } else if (this.phase === 'hand_over' && this.game && this.resultHeld) {
+      // The result goes out behind this welcome once it is released (`holdResult`).
+      this.heldFrames.push({ peerId: from, msg: null, seat: seat.seat });
     } else if (this.phase === 'hand_over' && this.game) {
       const last = this.audits[this.audits.length - 1];
       if (this.deadline === null) this.deadline = this.now() + this.intermissionMs;

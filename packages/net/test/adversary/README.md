@@ -69,4 +69,6 @@ needs (a gap closed for good) is removed from both.
 ## When the generator changes
 
 The seeds of the CI sample name scenarios of this `generate.ts`: a change to the generator gives them other scenarios,
-so pick them again with a long run after one.
+so pick them again with a long run after one. A change to how `sim.ts` plays a scenario out (as when the other phone of
+`otherDevice` came to start on the next step, not inside the moment the host sends a frame) moves their timing too: check
+the sample again then.

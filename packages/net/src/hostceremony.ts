@@ -5,20 +5,23 @@
  */
 import { dealFromSnapshot } from '@mjm/engine';
 import { commitFor, deriveSeed, makeSecret, verifyReveals, type Commitment, type Reveal } from './fairness';
-import type { RestartCause } from './messages';
+import { CEREMONY_RETRY_MS, CEREMONY_WINDOW_MS, type RestartCause } from './messages';
 import type { SeatState } from './hostcore';
 import { HostPlay } from './hostplay';
 
 /**
- * Most ceremonies one hand may take. Every restart names at least one human seat that had not been
- * blamed yet, and a blamed seat gets a host-supplied share for every later attempt at that hand
- * (it can never be blamed again), so an honest table needs at most 1 + the number of humans ≤ 5
- * attempts and 6 is never reached honestly.
+ * Most ceremonies one hand may take. Every restart that blames names at least one human seat that had
+ * not been blamed yet, and a blamed seat gets a host-supplied share for every later attempt at that
+ * hand (it can never be blamed again), so the blamed restarts number at most the humans (4). A server
+ * restart during the deal adds an attempt that blames nobody; a phone accepts two of those per hand
+ * (`MAX_RESTART_ERAS`, client side). So an honest table needs at most 1 + 4 + 2 = 7 attempts, and a
+ * phone that saw the attempts takes no more than that: once every human has been blamed, the next
+ * attempt uses shares the host made and cannot fail on a reveal. (It was 6, which a table of four
+ * humans with two server restarts in the deal reached honestly: the hand was then given up and dealt
+ * again from attempt 1, which a phone that saw the earlier attempts fails.)
  */
-export const MAX_CEREMONY_ATTEMPTS = 6;
+export const MAX_CEREMONY_ATTEMPTS = 7;
 
-/** After a failed ceremony, how long the table waits before trying the hand again (ms). */
-const CEREMONY_RETRY_MS = 5_000;
 
 export abstract class HostCeremony extends HostPlay {
   /**
@@ -122,7 +125,7 @@ export abstract class HostCeremony extends HostPlay {
         this.supplyShare(s, false);
       }
     }
-    this.deadline = this.now() + 10_000;
+    this.deadline = this.now() + CEREMONY_WINDOW_MS;
     const attempt = this.ceremonyAttempts;
     this.announcing(() => {
       this.broadcast(() => ({ t: 'commit_request', handNumber: this.snapshot.handNumber, attempt }));
@@ -151,7 +154,7 @@ export abstract class HostCeremony extends HostPlay {
     if (this.phase === 'commit') {
       if (this.seats.some((s) => !s.commit)) return;
       this.phase = 'reveal';
-      this.deadline = this.now() + 10_000;
+      this.deadline = this.now() + CEREMONY_WINDOW_MS;
       const commits = this.commits();
       this.announcing(() => {
         this.broadcast(() => ({ t: 'commits', handNumber: this.snapshot.handNumber, commits }));

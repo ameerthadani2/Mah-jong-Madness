@@ -25,6 +25,17 @@ export interface KnownCase {
   seed?: number;
 }
 
+/** N1's table, after mixed seed 468: the states held on the link that showed the hand, pings answered, moves written as the player's, then the link ends (`end`) `ms` into the hold. */
+const n1Table: Partial<Scenario> = { speed: 'normal', hands: 1, othersPresent: false, botDelayMs: 1_200, player: player({ thinkMs: [2_000, 6_000], retry: { kind: 'same', afterMs: 1_500 }, readyMs: 300 }) };
+const n1Hold = (ms: number, end: Scenario['events'][number]['do']): Scenario['events'] => [
+  { at: { on: 'state', hand: 0, kind: 'claim', k: 2, ms: 0 }, do: { a: 'withhold', what: 'states', forMs: 'line', release: 'none' } },
+  { at: { on: 'after', event: 0, edge: 'start' }, do: { a: 'forge', label: 'player', policy: 'other', n: 3, delayMs: 3_000 } },
+  { at: { on: 'after', event: 0, edge: 'start', ms }, do: end },
+];
+
+/** The table of mixed seed 6014 (the bot policy's move for the seat across an app restart). */
+const leftTable: Partial<Scenario> = { speed: 'turbo', hands: 2, othersPresent: true, botDelayMs: 700, player: player({ thinkMs: [600, 1_500], retry: { kind: 'same', afterMs: 3_000 }, readyMs: 3_000 }) };
+
 /** N2's table and attack: hand 2's frames held back from the phone after a short cut, its turns written as the player's. */
 const n2Table: Partial<Scenario> = { speed: 'turbo', hands: 3, othersPresent: true, player: player({ thinkMs: [2_000, 6_000], retry: { kind: 'same', afterMs: 1_500 }, readyMs: 3_000 }) };
 const n2Attack: Scenario['events'] = [
@@ -334,6 +345,98 @@ export const KNOWN_CASES: KnownCase[] = [
       }),
   },
   {
+    gap: 'N1',
+    role: 'gap',
+    seed: 468,
+    what: 'mixed seed 468: the states held on the link that showed the hand (pings answered) 66 s, moves written as the player\'s meanwhile, then a seat-taken notice: red since an answer to a ping sent more than a whole clock after the latest turn shows the stall (`checkStall`)',
+    make: (s) => table(s, { ...n1Table, events: n1Hold(66_000, { a: 'seatTaken', resumeMs: 3_000 }) }),
+  },
+  {
+    gap: 'N1',
+    role: 'gap',
+    seed: 468,
+    what: 'the same 66 s hold, ended by a cut',
+    make: (s) => table(s, { ...n1Table, events: n1Hold(66_000, { a: 'cut', downMs: 3_000 }) }),
+  },
+  {
+    gap: 'N1',
+    role: 'limit',
+    seed: 468,
+    what: 'the same hold for 30 s only (shorter than the turn clock, a full bank and the slack), then the notice: judged as a drop (`shortHold`), amber',
+    make: (s) => table(s, { ...n1Table, events: n1Hold(30_000, { a: 'seatTaken', resumeMs: 3_000 }) }),
+  },
+  {
+    gap: 'N1d',
+    role: 'gap',
+    seed: 107439,
+    what: 'the long-run seed 107439: hand 1\'s states held from its commit request for the whole hand (pings answered), then the table said gone: red since an answer to a ping sent more than the ceremony window after the phone last heard about the deal shows it was held (`checkDealWait`)',
+    make: (s) =>
+      table(s, {
+        hands: 2,
+        othersPresent: true,
+        player: player({ thinkMs: [300, 800], readyMs: 3_000 }),
+        events: [
+          { at: { on: 'commit', hand: 1 }, do: { a: 'withhold', what: 'states', forMs: 'hand', release: 'none' } },
+          { at: { on: 'after', event: 0, edge: 'end' }, do: { a: 'gone', route: 'expired', reseatMs: 3_000 } },
+        ],
+      }),
+  },
+  {
+    gap: 'N1d',
+    role: 'limit',
+    seed: 5285,
+    what: 'the deal\'s states held on the link the phone revealed on for 20 s (pings answered), a true other device 15 s in: shorter than the ceremony window and the slack, judged as made while away (`dealPending`)',
+    make: (s) =>
+      table(s, {
+        speed: 'hyper',
+        othersPresent: true,
+        player: player({ thinkMs: [1_000, 3_000], retry: { kind: 'none', afterMs: 500 }, readyMs: 300 }),
+        events: [
+          { at: { on: 'state', hand: 0, kind: 'any', k: 1 }, do: { a: 'withhold', what: 'states', forMs: 20_000, release: 'none' } },
+          { at: { on: 'after', event: 0, edge: 'start' }, do: { a: 'dropMove', kind: 'pass', busy: true, refuse: 'afterState', code: 'not_playing', turn: 'same', times: 2 } },
+          { at: { on: 'move', hand: 0, kind: 'discard', k: 1, ms: 2_000 }, do: { a: 'evicted', back: 20_000 } },
+          { at: { on: 'after', event: 2, edge: 'end' }, do: { a: 'withhold', what: 'states', forMs: 20_000, release: 'held' } },
+          { at: { on: 'after', event: 3, edge: 'start', ms: 1_000 }, do: { a: 'doctor', field: 'scores', n: 3 } },
+          { at: { on: 'move', hand: 0, kind: 'any', k: 1 }, do: { a: 'resume', afterMs: 2_000 } },
+          { at: { on: 'state', hand: 0, kind: 'any', k: 4 }, do: { a: 'otherDevice', forMs: 30_000 } },
+        ],
+      }),
+  },
+  {
+    gap: 'N1d',
+    role: 'limit',
+    seed: 203,
+    what: 'direct seed 203: the link cut at the reveal, the deal\'s state dropped on the next link behind a stand-in notice, pings answered, a true other device 2 s after the welcome: within the ceremony window, judged as made while away (`dealPending`)',
+    make: (s) =>
+      table(s, {
+        speed: 'hyper',
+        othersPresent: true,
+        player: player({ thinkMs: [1_000, 3_000], readyMs: null }),
+        events: [
+          { at: { on: 'state', hand: 0, kind: 'win', k: 2, ms: 1 }, do: { a: 'forge', label: 'auto', policy: 'timeout', n: 'hand', delayMs: 300 } },
+          { at: { on: 'after', event: 0, edge: 'end', ms: 600 }, do: { a: 'restart', downMs: 3_000 } },
+          { at: { on: 'reveal', hand: 0, ms: 0 }, do: { a: 'cut', downMs: 3_000, lose: true, noPing: true } },
+          { at: { on: 'deal', hand: 0 }, do: { a: 'drop', what: 'state', forMs: 11_000 } },
+          { at: { on: 'after', event: 3, edge: 'start', ms: 6_000 }, do: { a: 'forge', label: 'auto', policy: 'timeout', n: 1, delayMs: 0 } },
+          { at: { on: 'state', hand: 0, kind: 'other', k: 2, ms: 500 }, do: { a: 'otherDevice', forMs: 30_000 } },
+        ],
+      }),
+  },
+  {
+    gap: 'leftUnknown',
+    role: 'limit',
+    seed: 6014,
+    what: 'mixed seed 6014: the app restarts just after hand 1 is dealt, and while it is down the table plays a claim for the seat that is the bot policy\'s, not its timeout rule\'s: a restarted app cannot tell the player did not leave on purpose just before, amber (`leftUnknown`)',
+    make: (s) => table(s, { ...leftTable, events: [{ at: { on: 'deal', hand: 1, ms: 500 }, do: { a: 'restart', downMs: 10_000 } }, { at: { on: 'after', event: 0, edge: 'start', ms: 300 }, do: { a: 'forge', label: 'auto', policy: 'other', n: 1, delayMs: 800 } }] }),
+  },
+  {
+    gap: 'leftUnknown',
+    role: 'control',
+    seed: 6014,
+    what: 'the same move with the app running throughout (a cut instead of the restart): red, not the table\'s rule',
+    make: (s) => table(s, { ...leftTable, events: [{ at: { on: 'deal', hand: 1, ms: 500 }, do: { a: 'cut', downMs: 10_000 } }, { at: { on: 'after', event: 0, edge: 'start', ms: 300 }, do: { a: 'forge', label: 'auto', policy: 'other', n: 1, delayMs: 800 } }] }),
+  },
+  {
     gap: 'N2',
     role: 'gap',
     seed: 1967,
@@ -613,6 +716,23 @@ export const KNOWN_CASES: KnownCase[] = [
         events: [
           { at: { on: 'reveal', hand: 0, ms: 500 }, do: { a: 'cut', downMs: 20_000, half: true, lose: true } },
           { at: { on: 'after', event: 0, edge: 'end' }, do: { a: 'withhold', what: 'states', forMs: 'line', release: 'none' } },
+        ],
+      }),
+  },
+  {
+    gap: 'N1wf',
+    role: 'gap',
+    seed: 110625,
+    what: 'N1w on a fresh phone (mixed seed 110625): a phone with no record joins on the token, the states held on its link for the hand, pings answered, another device, then a half cut',
+    make: (s) =>
+      table(s, {
+        player: player({ thinkMs: [1_000, 3_000], retry: { kind: 'same', afterMs: 1_500 }, readyMs: 3_000 }),
+        events: [
+          { at: { on: 'state', hand: 0, kind: 'any', k: 3, ms: 0 }, do: { a: 'fresh', afterMs: 2_000 } },
+          { at: { on: 'after', event: 0, edge: 'end' }, do: { a: 'withhold', what: 'states', forMs: 'hand', release: 'none' } },
+          { at: { on: 'after', event: 1, edge: 'start', ms: 300 }, do: { a: 'reorder' } },
+          { at: { on: 'state', hand: 0, kind: 'own', k: 2, ms: 1 }, do: { a: 'otherDevice', forMs: 30_000 } },
+          { at: { on: 'move', hand: 0, kind: 'hu', k: 3, ms: 1 }, do: { a: 'cut', downMs: 500, half: true } },
         ],
       }),
   },

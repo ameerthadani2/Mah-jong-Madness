@@ -204,19 +204,66 @@ export abstract class HostPlay extends HostCore {
     for (const w of game.result?.wins ?? []) this.wins[w.seat]++;
     this.phase = 'hand_over';
     for (const s of this.seats) s.ready = false;
-    this.deadline = this.now() + this.intermissionMs;
-    const now = this.stamp();
-    // The players' result sheets count down to the next deal (none while nobody human is here: see below).
-    const next = this.anyHumanConnected() ? this.deadline : null;
-    this.broadcast((s) => ({ t: 'hand_over', result: game.result!, audit, view: viewFor(game, s.seat), now, deadline: next }));
+    if (this.holdResult) {
+      // Shown once the server has written the table as it is now (`HostOptions.holdResult`): until then every frame waits
+      // behind it (`heldFrames`), and the intermission has not begun.
+      this.deadline = null;
+      this.broadcast((s) => (this.heldFrames.push({ peerId: s.peerId!, msg: null, seat: s.seat }), null));
+      this.resultHeld = true;
+      this.holdResult(() => this.releaseResult(audit.handNumber));
+    } else this.showResult();
     this.notify();
     this.emit('hand_over');
+  }
+
+  /** The intermission starts: when the next hand is dealt, as the result sheets count down to it (none while nobody human is here). */
+  private resultDeadline(): number | null {
+    this.deadline = this.now() + this.intermissionMs;
+    const next = this.anyHumanConnected() ? this.deadline : null;
     // Nobody human is here to press "next": pause so a returning player finds the table where they left it.
     if (!this.anyHumanConnected()) this.deadline = null;
+    return next;
+  }
+
+  /** The result of the hand that just ended, as seat `seat` is shown it. */
+  private resultFrame(seat: number, now: number, next: number | null): HostMessage {
+    const game = this.game!;
+    return { t: 'hand_over', result: game.result!, audit: this.audits[this.audits.length - 1], view: viewFor(game, seat), now, deadline: next };
+  }
+
+  /** Show every seat the result of the hand that just ended, and start the intermission. */
+  private showResult(): void {
+    const next = this.resultDeadline();
+    const now = this.stamp();
+    this.broadcast((s) => this.resultFrame(s.seat, now, next));
+  }
+
+  /**
+   * The server wrote the table at the end of hand `h` (`HostOptions.holdResult`): the intermission starts, and every frame
+   * held back since goes out in order, the result where it was due, and each ping's answer stamped now, after it. The
+   * result goes to the link it was due to as the seat that link held then, even if the seat has since moved to another
+   * device or the link was cut: a host with no hold would have sent it there before the frames behind it (a refusal of a
+   * move that came in after the hand ended, the `disconnected`), and a link shown those without the result would see a
+   * legal move refused in a hand it never saw end.
+   */
+  private releaseResult(h: number): void {
+    if (!this.resultHeld) return;
+    this.resultHeld = false;
+    const frames = this.heldFrames.splice(0);
+    const showing = this.phase === 'hand_over' && !!this.game && this.audits[this.audits.length - 1]?.handNumber === h;
+    const next = showing ? this.resultDeadline() : null;
+    const now = this.stamp();
+    for (const f of frames) {
+      if (f.msg === null) {
+        if (showing && f.seat !== undefined) this.sendTo(f.peerId, this.resultFrame(f.seat, now, next));
+      } else if (f.msg.t === 'pong') this.sendTo(f.peerId, { ...f.msg, now });
+      else this.sendTo(f.peerId, f.msg);
+    }
+    this.notify();
   }
 
   protected afterHand(): void {
-    if (this.phase !== 'hand_over' || !this.game) return;
+    if (this.phase !== 'hand_over' || !this.game || this.resultHeld) return;
     this.snapshot = advanceMatch(this.game);
     if (this.snapshot.matchOver) {
       this.phase = 'match_over';

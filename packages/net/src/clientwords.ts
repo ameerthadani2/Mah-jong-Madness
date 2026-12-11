@@ -85,6 +85,14 @@ export const AUDIT_CAVEATS = {
   // sent after the record was written, so it is not held against the table, but nothing vouches for it, and the end of
   // the match is not shown as verified.
   journalLost: "This app restarted without its journal of the moves it sent, and the log credits this seat with moves its record does not hold, so this device cannot vouch for them",
+  // The server said another device held the seat after this device committed to the deal and before it revealed (or before
+  // the deal reached it), and the deal used another share for the seat (`shareElsewhere`): an honest host takes the share
+  // of the device that holds the seat when its commitment came first, so the server could have made it, as a stand-in.
+  shareElsewhere: 'The server said this seat was opened on another device while the deal was being agreed, and the deal used a share this device did not make',
+  // While this device held the seat and waited for this hand's deal (the deal window, the wait for the next deal, or the
+  // wait after the seat was taken back), the table left a ping it sent more than one step of the ceremony into the wait
+  // unanswered (`hushed`): the rules that fail a deal held back are measured by those answers, so they could not run.
+  waitUnanswered: "The table stopped answering this device's timing checks while it waited for this hand's deal, so this device could not measure how long the deal was held back",
 } as const;
 
 export type AuditCaveat = keyof typeof AUDIT_CAVEATS;
@@ -212,6 +220,8 @@ export const AUDIT_FAILURES = {
   legalMoveRefused: /^The host refused a legal move this seat made \(turn (?<turn>[^)]*)\)$/,
   moveChanged: /^The log changed a move this seat made \(turn (?<turn>[^)]*)\)$/,
   moveInvented: /^The log shows a move this seat never made \(turn (?<turn>[^)]*)\)$/,
+  // The same move this device made is still waiting for the app's journal to write it, so it has not gone out (`unsent`).
+  moveUnsent: /^The log credits this seat with a move this device had not sent yet \(turn (?<turn>[^)]*)\)$/,
   passedUpWin: /^The table played for this seat and passed up its win \(turn (?<turn>[^)]*)\)$/,
   playedEarly: /^The table played for this seat while it was connected and its clock had not run out \(turn (?<turn>[^)]*)\)$/,
   heldFrame: /^The host held back its frames on a link that stayed open, then played for this seat \(turn (?<turn>[^)]*)\)$/,

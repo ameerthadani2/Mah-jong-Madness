@@ -5,7 +5,9 @@
  *
  * Writes are debounced per table (500 ms by default) and, while a hand is played, made at most
  * once every 2 s per table (`minIntervalMs`), because a hand changes state on every move; the end
- * of a hand and the end of a match are written at once. Writes for one table run in order, each
+ * of a hand and the end of a match are written at once, and a hand's result is shown to the players only once
+ * that write has landed (`HostOptions.holdResult`; at most `resultWaitMs` later, or at once if it fails), so a
+ * restart never restores a table to before a result its players saw. Writes for one table run in order, each
  * taking the table as it is when the write runs, so a burst of changes is one write. `flush()`
  * writes everything pending at once (SIGTERM, `close()`).
  *
@@ -36,6 +38,12 @@ export interface SnapshotWrites {
   failed: number;
   lastSavedAt: number | null;
   lastFailedAt: number | null;
+  /**
+   * Hand results shown before their hand-end snapshot was written (`resultWaitMs` ran out). Each is a result a crash right
+   * then could restore a table to before, which a phone shown it would take for a rewind: a count that grows means the
+   * store is slower than the wait.
+   */
+  resultsReleasedUnwritten: number;
 }
 
 export interface TablePersisterOptions {
@@ -43,6 +51,11 @@ export interface TablePersisterOptions {
   debounceMs?: number;
   /** Shortest time between two writes of one table for ordinary moves (default 2 s); hand and match ends and `flush()` do not wait. */
   minIntervalMs?: number;
+  /**
+   * The longest a hand's result waits for its write before the players are shown it all the same (default 5 s, well inside the time a phone waits before it calls a quiet link lost): a
+   * store that fails or never answers must not stop the table (`holdResult`).
+   */
+  resultWaitMs?: number;
   now?: () => number;
   log?: (line: string) => void;
 }
@@ -74,6 +87,9 @@ export class TablePersister {
   private readonly unsubs: Array<() => void> = [];
   private readonly debounceMs: number;
   private readonly minIntervalMs: number;
+  private readonly resultWaitMs: number;
+  /** Results shown after `resultWaitMs` before their write had landed (a failed write releases at once, and counts as a failure). */
+  resultsReleasedUnwritten = 0;
   private readonly now: () => number;
   private readonly log: (line: string) => void;
   private stopped = false;
@@ -94,6 +110,7 @@ export class TablePersister {
   ) {
     this.debounceMs = opts.debounceMs ?? 500;
     this.minIntervalMs = opts.minIntervalMs ?? 2_000;
+    this.resultWaitMs = opts.resultWaitMs ?? 5_000;
     this.now = opts.now ?? Date.now;
     this.log = opts.log ?? ((line) => console.log(line));
   }
@@ -103,7 +120,7 @@ export class TablePersister {
    * every table at the next restart while looking healthy.
    */
   status(): SnapshotWrites {
-    return { saved: this.writes, failed: this.failures, lastSavedAt: this.lastSavedAt, lastFailedAt: this.lastFailedAt };
+    return { saved: this.writes, failed: this.failures, lastSavedAt: this.lastSavedAt, lastFailedAt: this.lastFailedAt, resultsReleasedUnwritten: this.resultsReleasedUnwritten };
   }
 
   private failed(what: string, e: Error): void {
@@ -116,6 +133,7 @@ export class TablePersister {
   start(): void {
     this.unsubs.push(
       this.rooms.onTableChange((code) => this.schedule(code, false)),
+      this.rooms.setResultGate((code, release) => this.afterWrite(code, release)),
       this.rooms.onRoomEvent(({ room, event }) => {
         if (event.type === 'match_over' && event.handNumber < 0) this.closed(room);
         else this.schedule(room, event.type === 'hand_over' || event.type === 'match_over');
@@ -158,6 +176,32 @@ export class TablePersister {
       t.timer = null;
       this.enqueue(code, t);
     }, delay);
+  }
+
+  /**
+   * A hand ended at table `code`: write the table now, and call `release` (which shows the players the result) once that
+   * write has landed, so a restart never restores the table to before a result its players saw (`HostOptions.holdResult`).
+   * A write that fails releases it at once; one that has not landed `resultWaitMs` later releases it all the same.
+   */
+  private afterWrite(code: string, release: () => void): void {
+    const t = this.stopped ? undefined : this.track(code);
+    if (!t) return release();
+    let done = false;
+    const go = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      release();
+    };
+    const timer = setTimeout(() => {
+      this.resultsReleasedUnwritten++;
+      this.log(`[signal] table ${code}: the hand-end snapshot took over ${this.resultWaitMs} ms; showing the result before it is written`);
+      go();
+    }, this.resultWaitMs);
+    if (t.timer) clearTimeout(t.timer);
+    t.timer = null;
+    // (The chain ends whether the write landed or failed; a failure is counted and logged there.)
+    void this.enqueue(code, t).then(go);
   }
 
   /** The room closed (abandoned past its keep-alive, or every player left): write it as finished so it is never restored. */
