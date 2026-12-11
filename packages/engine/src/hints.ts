@@ -61,6 +61,13 @@ const WAIT_NOTE_EN = ' (Each tile shows the 台 the table scores for a win on it
 const WAIT_NOTE_ZH = '（每張牌列出胡別人打出的台數和自摸的台數；分數是兩種胡法照牌桌付法算出的平均。）';
 const MORE_WAITS_EN = ' Throwing %{otherName} instead would leave you more winning tiles (%{more} more).';
 const MORE_WAITS_ZH = '打 %{otherZh} 會多聽 %{more} 張。';
+/** The start of the coach's line for a ready tile that is clearly safer and whose wait pays more (`tradeKind` 'saferValue'). */
+const SAFER_WORTH_EN =
+  'Discard %{tileName}: you keep fewer winning tiles, but it is less likely to give another player a win, and a win is worth more. Waiting on %{waits}, a win pays about %{points} points on average; throwing %{otherName} would wait on %{otherWaits}: %{more} more, but about %{otherPoints} a win. ';
+const SAFER_WORTH_ZH = '打 %{tileZh}：聽的張數比較少，但這張比較不會讓別人胡，胡了也比較大。聽 %{waitsZh}，胡了平均約 %{points} 分；打 %{otherZh} 會聽 %{otherWaitsZh}，多 %{more} 張，但平均約 %{otherPoints} 分。';
+/** What holds of every coach's tile: its whole count puts it first. */
+const COUNT_FIRST_EN = 'Counting the chance of winning, what a win pays, the chance of dealing in, and which tile it lets go first when two are close, the coach’s count puts this tile first.';
+const COUNT_FIRST_ZH = '把胡牌的機會、胡了能拿的分數、放槍的機會，以及兩張牌接近時先打哪張，都算進去，教練算出來是打這張最好。';
 
 /** A trade reason ending with the improving tiles given up, and its `Ready` form ending with the winning tiles given up. */
 function withReadyVariant<K extends string>(key: K, en: string, zh: string): Record<K | `${K}Ready`, ReasonTemplate> {
@@ -137,16 +144,32 @@ export const HINT_REASON_KEYS = {
   // each wait is worth decided (`tradeKind` 'value'). `waits` lists each live winning tile with its copies left and
   // the 台 the table would score for a win on it, on another player's discard and self-drawn (`waitWorth`); `points`
   // is what a win collects on average, both ways counted and paid as the table pays (`readyWaits`). The same for the
-  // other tile's wait. The Safer form when the safety edge was needed too (`tradeKind` 'saferValue'): it names both
-  // edges and ends on what is true of every such choice, that the coach's whole count puts this tile first. How much
-  // each edge did alone or together is the review's to say (`READY_LINES` in review.ts), which checks it.
+  // other tile's wait. The Safer forms when the safety edge was needed too (`tradeKind` 'saferValue'): each names both
+  // edges and ends on how much they did, alone or together, as the review's lines for the coach's own tile say it
+  // (`COACH_WORTH_LINES`, which both use): neither alone but the two together; even one alone, at either wait's value;
+  // neither alone nor together, the tie-breaks making up the rest; and, when none of those holds at both waits'
+  // values, the Ahead form, which says only that the coach's whole count puts this tile first. "A win is worth more"
+  // only when the rounded pays shown say so too; otherwise `hint.discard.fewerReadyAhead`, which names neither edge.
   'hint.discard.worthMoreReady': {
     en: 'Discard %{tileName}: you keep fewer winning tiles, but a win is worth more. Waiting on %{waits}, a win pays about %{points} points on average; throwing %{otherName} would wait on %{otherWaits}: %{more} more, but about %{otherPoints} a win. Once you are ready, the coach weighs what each win pays as well as how many tiles are left.' + WAIT_NOTE_EN,
     'zh-TW': '打 %{tileZh}：聽的張數比較少，但胡了比較大。聽 %{waitsZh}，胡了平均約 %{points} 分；打 %{otherZh} 會聽 %{otherWaitsZh}，多 %{more} 張，但平均約 %{otherPoints} 分。聽牌之後，教練除了算還剩幾張，也算胡了能拿多少。' + WAIT_NOTE_ZH,
   },
   'hint.discard.saferWorthMoreReady': {
-    en: 'Discard %{tileName}: you keep fewer winning tiles, but it is less likely to give another player a win, and a win is worth more. Waiting on %{waits}, a win pays about %{points} points on average; throwing %{otherName} would wait on %{otherWaits}: %{more} more, but about %{otherPoints} a win. Counting the chance of winning, what a win pays, the chance of dealing in, and which tile it lets go first when two are close, the coach’s count puts this tile first.' + WAIT_NOTE_EN,
-    'zh-TW': '打 %{tileZh}：聽的張數比較少，但這張比較不會讓別人胡，胡了也比較大。聽 %{waitsZh}，胡了平均約 %{points} 分；打 %{otherZh} 會聽 %{otherWaitsZh}，多 %{more} 張，但平均約 %{otherPoints} 分。把胡牌的機會、胡了能拿的分數、放槍的機會，以及兩張牌接近時先打哪張，都算進去，教練算出來是打這張最好。' + WAIT_NOTE_ZH,
+    en: SAFER_WORTH_EN + 'Neither the safer tile nor the bigger win alone would make up for the extra tiles; together they do.' + WAIT_NOTE_EN,
+    'zh-TW': SAFER_WORTH_ZH + '光是比較安全，或光是胡得比較大，都抵不過少聽的張數；兩者加起來才划算。' + WAIT_NOTE_ZH,
+  },
+  'hint.discard.saferWorthMoreReadyAlone': {
+    en: SAFER_WORTH_EN + 'Even one of the two alone, the safer tile or the bigger win, would make up for the extra tiles.' + WAIT_NOTE_EN,
+    'zh-TW': SAFER_WORTH_ZH + '光靠其中一項（比較安全，或胡得比較大），就已經抵得過少聽的張數。' + WAIT_NOTE_ZH,
+  },
+  'hint.discard.saferWorthMoreReadyTie': {
+    en: SAFER_WORTH_EN + 'Neither the safer tile nor the bigger win alone, nor the two together, would make up for the extra tiles; the coach’s order for close tiles, which also lets this tile go first, makes up the rest.' + WAIT_NOTE_EN,
+    'zh-TW': SAFER_WORTH_ZH + '光是比較安全，或光是胡得比較大，甚至兩者加起來，都還抵不過少聽的張數；兩張牌接近時教練本來也先打這張，這一點補足了差距。' + WAIT_NOTE_ZH,
+  },
+  'hint.discard.saferWorthMoreReadyAhead': { en: SAFER_WORTH_EN + COUNT_FIRST_EN + WAIT_NOTE_EN, 'zh-TW': SAFER_WORTH_ZH + COUNT_FIRST_ZH + WAIT_NOTE_ZH },
+  'hint.discard.fewerReadyAhead': {
+    en: 'Discard %{tileName}: you keep fewer winning tiles. Waiting on %{waits}, a win pays about %{points} points on average; throwing %{otherName} would wait on %{otherWaits}: %{more} more, at about %{otherPoints} a win. ' + COUNT_FIRST_EN + WAIT_NOTE_EN,
+    'zh-TW': '打 %{tileZh}：聽的張數比較少。聽 %{waitsZh}，胡了平均約 %{points} 分；打 %{otherZh} 會聽 %{otherWaitsZh}，多 %{more} 張，平均約 %{otherPoints} 分。' + COUNT_FIRST_ZH + WAIT_NOTE_ZH,
   },
   'hint.discard.closeCallSafer': {
     en: 'Discard %{tileName}: counting the tiles other players’ discards can bring, your chances are about the same either way, and this one is slightly less likely to give another player a win.' + MORE_TILES_EN,
@@ -580,14 +603,153 @@ export function worthParams(s: GameState, seat: number, d: DiscardAdvice, e: Dis
   return { waits: a.list, waitsZh: a.listZh, points: a.points, otherWaits: b.list, otherWaitsZh: b.listZh, otherPoints: b.points, tiles: codes(a.waits.map((w) => w.kind)), otherTiles: codes(b.waits.map((w) => w.kind)) };
 }
 
+/**
+ * The coach's numbers for its ready tile `top` against another discard `other` that also leaves the hand ready, from
+ * which both the coach's line and the review's lines about the two are chosen (`READY_HINTS` here, `READY_LINES` in
+ * review.ts, whose `ReadyFacts` add the counts only the review quotes).
+ */
+export interface WorthFacts {
+  top: DiscardAdvice;
+  other: DiscardAdvice;
+  /** What a win on each wait pays on average, rounded, as the line shows it (`waitWorth`). */
+  paysTop: number;
+  paysOther: number;
+  /** `tradeParts(top, other)`, `tradeKind(top, other)`, and the coach's lead in expected points (`top.score - other.score`). */
+  parts: ReturnType<typeof tradeParts>;
+  kind: TradeKind;
+  lead: number;
+  /** The coach's read puts some opponent at LOOKS_READY. */
+  looked: boolean;
+}
+
+/** The facts the coach's and the review's lines read, for the coach's `top` and the `other` ready discard. */
+export function worthFacts(s: GameState, seat: number, top: DiscardAdvice, other: DiscardAdvice): WorthFacts {
+  return {
+    top,
+    other,
+    paysTop: waitWorth(s, seat, top).points,
+    paysOther: waitWorth(s, seat, other).points,
+    parts: tradeParts(top, other),
+    kind: tradeKind(top, other),
+    lead: top.score - other.score,
+    looked: likeliestReady(s, seat) >= LOOKS_READY,
+  };
+}
+
+/** Both discards leave the hand ready. */
+export const bothReady = (f: WorthFacts): boolean => distance(f.top) === 0 && distance(f.other) === 0;
+/** A win pays more on the coach's wait (`coachsMore`) or on the other, as the coach counts it and as the line shows it (strictly higher rounded pays). */
+export const paysMore = (f: WorthFacts, coachsMore: boolean): boolean =>
+  coachsMore
+    ? (f.top.winValue ?? 0) > (f.other.winValue ?? 0) && f.paysTop > f.paysOther
+    : (f.other.winValue ?? 0) > (f.top.winValue ?? 0) && f.paysOther > f.paysTop;
+/** The coach's tile keeps fewer winning tiles than the other. */
+export const coachFewer = (f: WorthFacts): boolean => bothReady(f) && f.other.acceptance > f.top.acceptance;
+/** The coach's tile, with fewer winning tiles, is clearly safer and its wait pays more, both needed (`tradeKind`). */
+export const coachSaferValue = (f: WorthFacts): boolean =>
+  coachFewer(f) && f.kind === 'saferValue' && paysMore(f, true) && f.other.danger - f.top.danger >= REVIEW_DANGER_GAP;
+/**
+ * The speed part of the coach's lead over the other tile at whichever wait's value makes it cost more: `tradeParts`
+ * counts it at the other tile's value of a win, and here it is also counted at the coach's own.
+ */
+export const speedAtEither = (f: WorthFacts): number => {
+  const atCoachs = ((f.top.winChance ?? 0) - (f.other.winChance ?? 0)) * (f.top.winValue ?? 0) * (1 - f.other.danger);
+  return Math.min(f.parts.speed, atCoachs);
+};
+/**
+ * Two ready waits "come out about even" by the coach's count (the chance of winning times what a win pays) when the
+ * two products differ by at most this share of the larger; and the review calls another ready tile "as good as" the
+ * coach's only when the coach's lead in expected points is at most this share of what its own wait is expected to win
+ * (`READY_LINES` asGood in review.ts). One twentieth.
+ */
+export const READY_EVEN = 0.05;
+
+/** The two chances of winning are within READY_EVEN of the larger: "your chances are about the same". */
+export const chancesEven = (f: WorthFacts): boolean =>
+  Math.abs((f.top.winChance ?? 0) - (f.other.winChance ?? 0)) <= READY_EVEN * Math.max(f.top.winChance ?? 0, f.other.winChance ?? 0);
+
+/**
+ * What the coach's line and the review's line for the coach's own ready tile say about a wait worth more, with the
+ * condition under which it is true of the coach's numbers; `READY_LINES` in review.ts and `READY_HINTS` below both
+ * use these, so the hint and the review give the same reason.
+ */
+export const COACH_WORTH_LINES = {
+  // "A win is worth more": a win pays more by the coach's count and by the rounded points the line shows.
+  coachWorthMore: (f: WorthFacts) => coachFewer(f) && f.kind === 'value' && paysMore(f, true),
+  // "Neither edge alone would make up for the extra tiles; together they do": both needed (`tradeKind`), each edge
+  // alone with the speed part falls short (speed + value, which is the difference of the two products and so the same
+  // however the waits are valued, and speed + safety), and the two with the speed part, without the tie-breaks, keep
+  // it ahead.
+  coachSaferWorthMore: (f: WorthFacts) =>
+    coachSaferValue(f) && f.parts.speed + f.parts.value <= 0 && f.parts.speed + f.parts.safety <= 0 && f.parts.speed + f.parts.value + f.parts.safety > 0,
+  // "Even one of these edges alone would make up for the extra tiles", however the waits are valued: speed + value is
+  // positive (the difference of the two products, the same at either wait's value), or safety makes up for the lost
+  // speed with that speed counted at either wait's value (`speedAtEither`, the costlier of the two). Where one edge is
+  // enough at one value only, no line about the edges alone is shown.
+  coachSaferWorthMoreAlone: (f: WorthFacts) =>
+    coachSaferValue(f) && f.parts.value > 0 && f.parts.safety > 0 && (f.parts.speed + f.parts.value > 0 || speedAtEither(f) + f.parts.safety > 0),
+  // "Neither edge alone, nor the two together ...; the coach's order for close tiles makes up the rest."
+  coachSaferWorthMoreTie: (f: WorthFacts) =>
+    coachSaferValue(f) && f.parts.value > 0 && f.parts.safety > 0 && f.parts.tieBreak > 0 && f.parts.speed + f.parts.value + f.parts.safety <= 0 && f.lead > 0,
+} satisfies Record<string, (f: WorthFacts) => boolean>;
+
+/**
+ * Every coach line for a ready tile that keeps fewer winning tiles than the most efficient ready discard (`other`),
+ * keyed without its `hint.discard.` prefix, with the condition under which what it says is true of the coach's
+ * numbers. `tradeReason` shows the first in its kind's list whose condition holds (`readyHintKey`); the last of each
+ * list, `fewerReadyAhead`, always holds there. `scripts/review-scan.ts` and `test/review_lessons.test.ts` check it.
+ */
+export const READY_HINTS = {
+  worthMoreReady: COACH_WORTH_LINES.coachWorthMore,
+  saferWorthMoreReady: COACH_WORTH_LINES.coachSaferWorthMore,
+  saferWorthMoreReadyAlone: COACH_WORTH_LINES.coachSaferWorthMoreAlone,
+  saferWorthMoreReadyTie: COACH_WORTH_LINES.coachSaferWorthMoreTie,
+  // "It is less likely to give another player a win, and a win is worth more", and the coach's count puts it first.
+  saferWorthMoreReadyAhead: (f: WorthFacts) => coachSaferValue(f) && f.lead >= 0,
+  // "An opponent may be close to ready, and it is the safer tile", or the Quiet form.
+  saferReady: (f: WorthFacts) => coachFewer(f) && f.kind === 'safer' && f.other.danger - f.top.danger >= REVIEW_DANGER_GAP && f.looked,
+  saferQuietReady: (f: WorthFacts) => coachFewer(f) && f.kind === 'safer' && f.other.danger - f.top.danger >= REVIEW_DANGER_GAP && !f.looked,
+  // "The tiles you then need are easier to get from other players' discards": its claim-aware chance of winning is higher.
+  claimableReady: (f: WorthFacts) => coachFewer(f) && f.kind === 'claimable' && (f.top.winChance ?? 0) > (f.other.winChance ?? 0),
+  // "Your chances are about the same either way", and a slight safety edge (`closeCallSafer`) or the tie-breaks.
+  closeCallSaferReady: (f: WorthFacts) => coachFewer(f) && f.kind === 'closeCall' && closeCallSafer(f.top, f.other) && chancesEven(f),
+  closeCallReady: (f: WorthFacts) => coachFewer(f) && f.kind === 'closeCall' && !closeCallSafer(f.top, f.other) && chancesEven(f),
+  // "You keep fewer winning tiles", the waits and their pays, and the coach's count puts this tile first.
+  fewerReadyAhead: (f: WorthFacts) => coachFewer(f) && f.lead >= 0,
+} satisfies Record<string, (f: WorthFacts) => boolean>;
+
+export type ReadyHint = keyof typeof READY_HINTS;
+
+/** Whether the coach's line `key` (with or without its `hint.discard.` prefix) is true of `f`; false for any other key. */
+export function readyHintHolds(key: string, f: WorthFacts): boolean {
+  const line = key.replace(/^hint\.discard\./, '') as ReadyHint;
+  return Object.prototype.hasOwnProperty.call(READY_HINTS, line) && READY_HINTS[line](f);
+}
+
+/** The coach's line for its ready tile against the most efficient ready discard: the first of its kind's list that holds. */
+export function readyHintKey(f: WorthFacts): ReadyHint {
+  const lists: Record<TradeKind, readonly ReadyHint[]> = {
+    value: ['worthMoreReady'],
+    saferValue: ['saferWorthMoreReady', 'saferWorthMoreReadyAlone', 'saferWorthMoreReadyTie', 'saferWorthMoreReadyAhead'],
+    safer: ['saferReady', 'saferQuietReady'],
+    claimable: ['claimableReady'],
+    closeCall: ['closeCallSaferReady', 'closeCallReady'],
+  };
+  return lists[f.kind].find((l) => READY_HINTS[l](f)) ?? 'fewerReadyAhead';
+}
+
+/** The ready lines that name both waits and what each pays (`worthParams`). */
+const WORTH_HINTS: ReadonlySet<ReadyHint> = new Set(['worthMoreReady', 'saferWorthMoreReady', 'saferWorthMoreReadyAlone', 'saferWorthMoreReadyTie', 'saferWorthMoreReadyAhead', 'fewerReadyAhead']);
+
 /** Why the coach threw `d` rather than `e` (`tradeKind`); `threat` is `likeliestReady` at the decision. */
 function tradeReason(s: GameState, seat: number, d: DiscardAdvice, e: DiscardAdvice, threat: number): Reason {
   const params: ReasonParams = { ...tileParams(d.kind), otherName: describeKind(e.kind), otherZh: kindInfo(e.kind).nameZh, other: kindInfo(e.kind).code, more: e.acceptance - d.acceptance };
-  const kind = tradeKind(d, e);
-  // Only two ready discards differ in what a win is worth: the line names each wait and what it pays.
-  if (kind === 'value' || kind === 'saferValue') {
-    return reason(kind === 'value' ? 'hint.discard.worthMoreReady' : 'hint.discard.saferWorthMoreReady', { ...params, ...worthParams(s, seat, d, e) });
+  // Both discards leave the hand ready: the line is the first of its kind's whose condition holds (`READY_HINTS`).
+  if (distance(d) === 0 && distance(e) === 0) {
+    const line = readyHintKey(worthFacts(s, seat, d, e));
+    return reason(`hint.discard.${line}` as HintReasonKey, WORTH_HINTS.has(line) ? { ...params, ...worthParams(s, seat, d, e) } : params);
   }
+  const kind = tradeKind(d, e);
   const key: HintReasonKey =
     kind === 'safer'
       ? threat >= LOOKS_READY

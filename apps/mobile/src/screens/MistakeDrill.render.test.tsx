@@ -126,7 +126,7 @@ describe('your mistakes: the drill', () => {
     expect(within(answer).getByText(/^(Mistake \?|Blunder \?\?)$/)).toBeOnTheScreen();
     const reason = within(answer).getByTestId('mistake-reason');
     expect(reason).toHaveTextContent(new RegExp(`^${tileName(kindOf(actual.tile), 'en')} leaves you \\d+ from ready; ${tileName(kindOf(best.tile), 'en')} would leave you \\d+\\.$`));
-    expect(within(answer).getByText(`The coach's move: Discard ${tileName(kindOf(best.tile), 'en')}.`)).toBeOnTheScreen();
+    expect(within(answer).getByText(`The coach’s move: Discard ${tileName(kindOf(best.tile), 'en')}.`)).toBeOnTheScreen();
     expect(within(answer).getByText(`What you played in that hand: Discard ${tileName(kindOf(actual.tile), 'en')}.`)).toBeOnTheScreen();
     expect(within(answer).getByText('It stays on your list.')).toBeOnTheScreen();
     expect((await stored()).map((e) => e.rightOn)).toEqual([[]]);
@@ -168,7 +168,7 @@ describe('your mistakes: the drill', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Self-drawn win (zimo)' }));
     const answer = screen.getByTestId('mistake-answer');
     expect(within(answer).getByText('Right.')).toBeOnTheScreen();
-    expect(within(answer).getByText("The coach's move: Win.")).toBeOnTheScreen();
+    expect(within(answer).getByText("The coach’s move: Win.")).toBeOnTheScreen();
     expect(screen.getByTestId('turn-option-hu')).toHaveStyle({ borderColor: colors.cta });
   });
 
@@ -201,10 +201,10 @@ describe('your mistakes: the drill', () => {
     await open();
     await fireEvent.press(handTile(actual.tile));
     const now = screen.getByTestId('mistake-coach-now');
-    expect(now).toHaveTextContent(`The coach's move here has changed since you played this hand. Now: Discard ${tileName(kindOf(best.tile), 'en')}. Then: Discard ${tileName(kindOf(other), 'en')}.`);
+    expect(now).toHaveTextContent(`The coach’s move here has changed since you played this hand. Now: Discard ${tileName(kindOf(best.tile), 'en')}. Then: Discard ${tileName(kindOf(other), 'en')}.`);
     // Above the verdict.
     const answer = screen.getByTestId('mistake-answer');
-    expect(within(answer).getAllByText(/./)[0]).toHaveTextContent(/^The coach's move here has changed/);
+    expect(within(answer).getAllByText(/./)[0]).toHaveTextContent(/^The coach’s move here has changed/);
 
     await zh();
     await seed([k]);

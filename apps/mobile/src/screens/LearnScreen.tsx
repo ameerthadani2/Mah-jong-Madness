@@ -125,7 +125,7 @@ export function LearnScreen() {
         )}
       </View>
       <Row style={{ flexWrap: 'wrap', rowGap: 6 }}>
-        <Pill icon="magnifier" text={reviewAcc === null ? t('learn.reviewAccNone') : t('learn.reviewAcc', { pct: reviewAcc, n: app.progress.reviewAccuracies.length })} tone={reviewAcc === null ? 'neutral' : 'ok'} />
+        <Pill icon="magnifier" text={reviewAcc === null ? t('learn.reviewAccNone') : t('learn.reviewAcc', { pct: reviewAcc, n: app.progress.reviewAccuracies.length })} tone={reviewAcc === null ? 'neutral' : 'ok'} wrap />
       </Row>
       <SectionLabel>{t('learn.lessons')}</SectionLabel>
       {groups.map((g) => (

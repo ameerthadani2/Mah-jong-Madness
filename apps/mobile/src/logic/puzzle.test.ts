@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { claimPuzzle, DAILY_DISCARD_OPTIONS, dailyPuzzle, dailySeed, defencePuzzle, discardPuzzle, kindInfo, PUZZLE_TYPES, puzzleOfType, valuePuzzle, waitsPuzzle, type AnyPuzzle, type ClaimPuzzle, type PuzzleType } from '@mjm/engine';
 import { I18n } from 'i18n-js';
 import { en, zhTW } from '../i18n/locales';
+import { testLimit } from '../../../../packages/engine/test/helpers/timing';
 import { checkPuzzleAnswer, claimButtons, claimOutcomeKey, dailyDifficulty, defenceSeats, defenceVerdicts, explanationFor, percent, PUZZLE_TYPE_KEYS, puzzleDifficultyOf, puzzleStatus, reasonTitleKey, seatRelation, SEAT_KEYS, taiFigure, threatKey, tileName, valueProjections } from './puzzle';
 
 const lookup = (tree: unknown, key: string): unknown => key.split('.').reduce<unknown>((n, part) => (n && typeof n === 'object' ? (n as Record<string, unknown>)[part] : undefined), tree);
@@ -33,6 +34,8 @@ describe('puzzleStatus', () => {
     }
   });
 
+  // It builds discard puzzles until one is a step from ready: about 1.1 s alone (December 2026), but 7.9 s once on a
+  // machine shared with long simulations, past the 5 s default. It gets the room the engine's heavy tests get (testLimit).
   it('agrees with the engine: a shanten-0 puzzle has a discard that leaves the hand ready', () => {
     let found = false;
     for (let i = 0; i < 200 && !found; i++) {
@@ -44,7 +47,7 @@ describe('puzzleStatus', () => {
       expect(puzzleStatus(p.currentShanten).key).toBe('puzzles.view.status.oneFromReady');
     }
     expect(found).toBe(true);
-  });
+  }, testLimit(30_000));
 });
 
 describe('theme labels', () => {

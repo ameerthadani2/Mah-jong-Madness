@@ -6,7 +6,7 @@ import { useT } from '../../i18n';
 import { useDisplayScale } from '../../display/DisplayScale';
 import { ruleExtraLabel, rulesStakes } from '../../logic/rules-text';
 import { SEAT_KEYS, seatRelation, tileName } from '../../logic/puzzle';
-import { Tile } from '../Tile';
+import { scaledTile, Tile } from '../Tile';
 import { DiscardPool, MeldsAndFlowers } from '../TableParts';
 import { discardsTile } from '../table/DiscardsSheet';
 import { Button, P, Pill, Row } from '../Ui';
@@ -39,6 +39,9 @@ const OTHERS = [1, 2, 3] as const;
  * them there. Once `disabled`, hand tiles are no longer buttons (a screen reader reads them as tiles). Discard rows
  * wrap to the width the view is given, so it never scrolls sideways.
  */
+/** The width of a hand tile at Normal tiles: the 44 pt touch target. */
+const HAND_TILE = 44;
+
 export function TurnTableView({ view, onAction, disabled, mark }: TurnTableViewProps) {
   const { t, locale } = useT();
   const { width } = useWindowDimensions();
@@ -50,6 +53,9 @@ export function TurnTableView({ view, onAction, disabled, mark }: TurnTableViewP
     if (w > 0 && w !== boxW) setBoxW(w);
   };
   const { tile: pondTile, perRow } = discardsTile(boxW, tileScale);
+  // Hand tiles 44 px wide (at Normal tiles), so each takes a press of at least 44 x 44: the hand wraps rather than shrink
+  // (the md size, 40 px, was under it, and the web has no hitSlop).
+  const handSize = scaledTile(HAND_TILE, tileScale);
   const me = view.viewerSeat;
   const state = useMemo(() => viewToState(view), [view]);
   const actions = useMemo(() => legalActions(state, me), [state, me]);
@@ -96,7 +102,7 @@ export function TurnTableView({ view, onAction, disabled, mark }: TurnTableViewP
       <Tile
         key={x}
         tile={x}
-        size="md"
+        size={handSize}
         onPress={disabled ? undefined : () => act(a)}
         highlight={mark?.(a)}
         accessibilityLabel={isDrawn ? t('learn.turnTable.drawnTile', { tile: name }) : name}

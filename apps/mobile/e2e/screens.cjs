@@ -11,6 +11,9 @@
  * match replaces a saved table), abandon-table (Home asking before the Resume card gives a saved table up), learn, lesson, age-gate (the birth-year
  * question a new player answers before the Shop), shop and settings, plus exit-sheet (the red exit icon's
  * confirmation) and, for each landscape viewport, table-xl (Extra-large tiles).
+ * It also opens "Your mistakes" from Learn with two kept positions seeded (runMistakes: <size>-mistakes-learn, -drill,
+ * -right and -wrong, and -zh, at 320x568, 390x844 and 820x1180, and again with Extra-large tiles and text and the
+ * colour-blind marks at 320x568 and 820x1180, -xl) and fails on cut text or a press under 44 px there.
  * Each viewport plays one hand against bots in its own browser context, all in parallel. Set
  * SCREENS_SIZES=390x844,667x375 to capture a subset of the viewports, and SCREENS_ONLY=preview,xl (say) to run a
  * subset of the groups (named where the runs start, at the end of this file).
@@ -1601,13 +1604,118 @@ async function runPreview(browser, port, [w, h], zh) {
   return { size: `${tag} preview${zh ? '-zh' : ''}`, finished: true, shots, notes: [], fails, errors };
 }
 
+/**
+ * "Your mistakes" (the drill of kept mistakes, MistakeDrillScreen) at 320x568, 390x844 and 820x1180, in English and in
+ * Traditional Chinese. The phone's list is seeded with two kept positions (e2e/kept-mistakes.json: two moves a Beginner
+ * in seat 0 played against Club bots on the render test's seeds, drill-app-0, each graded a mistake; kept today).
+ * Learn must show the card with "2 to practise today" and open the drill; the drill must show the hand with every hand
+ * tile a press of at least 44 x 44 px, no text cut, nothing wider than the window; a tap on the coach's tile must say
+ * "Right." and, after Next, a tap on the tile played then "Not this time.", each answer whole on screen once scrolled to
+ * (<size>-mistakes-<step>[-zh].png: learn, drill, right, wrong). At 320x568 and 820x1180 it runs again with Extra-large
+ * tiles and text and the colour-blind marks on (`xl`: <size>-mistakes-<step>-xl[-zh].png), where the hand wraps to
+ * several rows.
+ */
+const KEPT = require('./kept-mistakes.json');
+const ALL_MISTAKE_SIZES = [[320, 568], [390, 844], [820, 1180]];
+const MISTAKE_SIZES = wanted.length ? ALL_MISTAKE_SIZES.filter(([w, h]) => wanted.includes(`${w}x${h}`)) : ALL_MISTAKE_SIZES;
+/** The sizes run again at Extra-large tiles and text with the colour-blind marks (`runMistakes` xl). */
+const MISTAKE_XL_SIZES = MISTAKE_SIZES.filter(([w, h]) => (w === 320 && h === 568) || (w === 820 && h === 1180));
+/** A tile's code as the app's test ids name it (tile-1m, tile-E), from its id (four copies of each kind). */
+const tileCode = (id) => {
+  const k = Math.floor(id / 4);
+  return k < 27 ? `${(k % 9) + 1}${'mps'[Math.floor(k / 9)]}` : ['E', 'S', 'W', 'N', 'C', 'F', 'B'][k - 27];
+};
+
+/** No text cut, nothing off the window's sides, and every control a press of at least 44 x 44 px. */
+const drillFit = async (page) => [
+  ...(await pressTargets(page)),
+  ...(await page.evaluate(() => {
+    const bad = [];
+    for (const t of document.querySelectorAll('div[dir="auto"]')) {
+      const r = t.getBoundingClientRect();
+      if (!r.width || !t.textContent.trim() || t.closest('[aria-hidden="true"]')) continue;
+      if (t.scrollWidth > t.clientWidth + 1 || r.right > innerWidth + 1 || r.left < -1) bad.push(`"${t.textContent.trim().slice(0, 30)}" is cut or off screen`);
+    }
+    if (document.documentElement.scrollWidth > innerWidth + 1) bad.push('the page is wider than the window');
+    return [...new Set(bad)];
+  })),
+];
+
+async function runMistakes(browser, port, [w, h], zh, xl = false) {
+  const tag = `${w}x${h}`;
+  const sfx = `${xl ? '-xl' : ''}${zh ? '-zh' : ''}`;
+  const where = `Your mistakes (${tag}${zh ? ', zh-TW' : ''}${xl ? ', Extra-large tiles and text, colour-blind marks' : ''})`;
+  const fails = [];
+  const errors = [];
+  const shots = [];
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, locale: zh ? 'zh-TW' : 'en-US' });
+  await ctx.addInitScript(([kept, xl]) => {
+    const d = new Date();
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    localStorage.setItem('mjm.profile', JSON.stringify({ userId: 'user-e2e-1234567', userSecret: '0123456789abcdef0123456789abcdef', name: 'Tester', avatar: 'panda' }));
+    if (xl) localStorage.setItem('mjm.display', JSON.stringify({ tileScale: 1.5, textScale: 1.3, colourMarks: true }));
+    // Seeded once: an answer the drill saves must not be undone by a reload.
+    if (!sessionStorage.getItem('kept-seeded')) {
+      localStorage.setItem('mjm.keptMistakes', JSON.stringify(kept.map((k) => ({ ...k, keptOn: today, rightOn: [] }))));
+      sessionStorage.setItem('kept-seeded', '1');
+    }
+  }, [KEPT, xl]);
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(e.message));
+  const shot = async (name) => {
+    await page.screenshot({ path: path.join(out, `${tag}-mistakes-${name}${sfx}.png`) });
+    shots.push(`mistakes-${name}${sfx}`);
+  };
+  await page.goto(`http://localhost:${port}/`);
+  await page.waitForSelector('[data-testid="open-learn"]', { timeout: 30000 });
+  await tapSel(page, '[data-testid="open-learn"]', 1000);
+  const card = await visible(page, `[aria-label="${zh ? '練習：你的失誤' : 'Practise: Your mistakes'}"]`);
+  if (!card) {
+    await ctx.close();
+    return { size: `${tag} mistakes${sfx}`, finished: true, shots, notes: [], fails: [`${where}: Learn has no "Your mistakes" card`], errors };
+  }
+  await card.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await shot('learn');
+  const due = zh ? '今天有 2 題要練' : '2 to practise today';
+  if (!(await page.evaluate((due) => [...document.querySelectorAll('div[dir="auto"]')].some((e) => e.textContent.replace(/\u2060/g, '').replace(/\u00a0/g, ' ') === due), due))) fails.push(`${where}: the card does not say "${due}"`);
+  fails.push(...(await drillFit(page)).map((f) => `${where}, Learn: ${f}`));
+  await tap(page, card);
+  if (!(await shownWithin(page, '[data-testid="turn-table"]', 10000))) {
+    await ctx.close();
+    return { size: `${tag} mistakes${sfx}`, finished: false, shots, notes: [], fails: [...fails, `${where}: the drill shows no table`], errors };
+  }
+  await page.waitForTimeout(600);
+  await shot('drill');
+  fails.push(...(await drillFit(page)).map((f) => `${where}, the question: ${f}`));
+  const answer = async (id, word, name) => {
+    const t = (await page.$$(`[data-testid="turn-hand"] [data-testid="tile-${tileCode(id)}"]`))[0];
+    if (!t) return fails.push(`${where}: no ${tileCode(id)} in the hand`);
+    await tap(page, t);
+    if (!(await shownWithin(page, '[data-testid="mistake-answer"]', 5000))) return fails.push(`${where}: no answer after a tap on ${tileCode(id)}`);
+    const a = await visible(page, '[data-testid="mistake-answer"]');
+    await a.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await shot(name);
+    if (!(await a.textContent()).includes(word)) fails.push(`${where}: the answer to ${tileCode(id)} does not say "${word}"`);
+    const box = await a.boundingBox();
+    if (!box || box.y < -1 || box.y + Math.min(box.height, h) > h + 1) fails.push(`${where}: the answer to ${tileCode(id)} is not on screen once scrolled to`);
+    fails.push(...(await drillFit(page)).map((f) => `${where}, the answer: ${f}`));
+  };
+  await answer(KEPT[0].firstBest.tile, zh ? '答對了。' : 'Right.', 'right');
+  if (await tapSel(page, '[data-testid="mistake-next"]', 800)) await answer(KEPT[1].actual.tile, zh ? '這次還不對。' : 'Not this time.', 'wrong');
+  else fails.push(`${where}: no Next after the first answer`);
+  await ctx.close();
+  return { size: `${tag} mistakes${sfx}`, finished: true, shots, notes: [], fails, errors };
+}
+
 (async () => {
   await new Promise((r) => server.listen(0, r));
   const port = server.address().port;
   const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {});
   // Large tiles in landscape: the landscape viewports again at Extra-large.
   const XL = SIZES.filter(([w, h]) => w > h);
-  // SCREENS_ONLY=preview,xl (say) runs only those groups: table, xl, table-zh, table-zh-xl, home-zh, boards, preview, coach, felt.
+  // SCREENS_ONLY=preview,xl (say) runs only those groups: table, xl, table-zh, table-zh-xl, home-zh, boards, preview, coach, felt, mistakes.
   const only = (process.env.SCREENS_ONLY || '').split(',').filter(Boolean);
   const want = (group) => only.length === 0 || only.includes(group);
   const results = await Promise.all([
@@ -1617,6 +1725,8 @@ async function runPreview(browser, port, [w, h], zh) {
     ...(want('table-zh-xl') ? SIZES : []).map((s) => runTableZh(browser, port, s, true).catch((e) => ({ size: `${s[0]}x${s[1]} table-zh-xl`, finished: false, notes: [e.message], errors: [] }))),
     ...(want('home-zh') ? HOME_ZH_SIZES : []).map((s) => runHomeZh(browser, port, s).catch((e) => ({ size: `${s[0]}x${s[1]} zh-TW`, finished: false, notes: [e.message], errors: [] }))),
     ...(want('boards') ? SIZES : []).map((s) => runBoards(browser, port, s).catch((e) => ({ size: `${s[0]}x${s[1]} leaderboards`, finished: false, notes: [e.message], errors: [] }))),
+    ...(want('mistakes') ? MISTAKE_SIZES : []).flatMap((s) => [false, true].map((zh) => runMistakes(browser, port, s, zh).catch((e) => ({ size: `${s[0]}x${s[1]} mistakes${zh ? '-zh' : ''}`, finished: false, notes: [e.message], errors: [] })))),
+    ...(want('mistakes') ? MISTAKE_XL_SIZES : []).flatMap((s) => [false, true].map((zh) => runMistakes(browser, port, s, zh, true).catch((e) => ({ size: `${s[0]}x${s[1]} mistakes-xl${zh ? '-zh' : ''}`, finished: false, notes: [e.message], errors: [] })))),
     ...(want('preview') ? PREVIEW_SIZES : []).flatMap((s) => [false, true].map((zh) => runPreview(browser, port, s, zh).catch((e) => ({ size: `${s[0]}x${s[1]} preview${zh ? '-zh' : ''}`, finished: false, notes: [e.message], errors: [] })))),
     ...(want('coach') ? COACH_RUNS.filter(([[w, h]]) => !wanted.length || wanted.includes(`${w}x${h}`)) : []).map((c) => runCoach(browser, port, c).catch((e) => ({ size: `${c[0][0]}x${c[0][1]} coach`, finished: false, notes: [e.message], errors: [] }))),
     ...(want('felt') ? FELT_RUNS.filter(([[w, h]]) => !wanted.length || wanted.includes(`${w}x${h}`)) : []).map((c) => runFelt(browser, port, c).catch((e) => ({ size: `${c[0][0]}x${c[0][1]} felt`, finished: false, notes: [e.message], errors: [] }))),

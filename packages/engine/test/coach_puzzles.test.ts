@@ -51,7 +51,17 @@ const TRADES = [
   "hint.discard.worthMore",
   "hint.discard.saferWorthMore",
 ];
+/** The ready lines that compare the two waits (`READY_HINTS` in hints.ts): the Safer forms' endings and the fallback. */
+const WORTH_LINES = [
+  "hint.discard.worthMoreReady",
+  "hint.discard.saferWorthMoreReady",
+  "hint.discard.saferWorthMoreReadyAlone",
+  "hint.discard.saferWorthMoreReadyTie",
+  "hint.discard.saferWorthMoreReadyAhead",
+  "hint.discard.fewerReadyAhead",
+];
 const isTrade = (key: string) =>
+  WORTH_LINES.includes(key) ||
   TRADES.some((t) => key === t || key === `${t}Ready`);
 
 /** The coach's hint for the puzzle's hand, as seat 0 at a table where nothing else is in sight. */
@@ -112,7 +122,7 @@ describe("the coach and the discard puzzles", () => {
         // The tile it names instead is right by the puzzle, and keeps exactly the tiles the line says. A ready tile
         // whose wait is worth more may keep nearly as many tiles, so the puzzle may accept it too.
         expect(checkDiscardAnswer(p, other), p.seed).toBe(true);
-        if (key !== "hint.discard.worthMoreReady" && key !== "hint.discard.saferWorthMoreReady") expect(checkDiscardAnswer(p, k), p.seed).toBe(false);
+        if (!WORTH_LINES.includes(key)) expect(checkDiscardAnswer(p, k), p.seed).toBe(false);
         expect(params.more, p.seed).toBe(acceptance(other) - acceptance(k));
       };
       for (const p of [...dailies, ...hard]) check(p);
@@ -253,8 +263,9 @@ describe("the coach and the discard puzzles", () => {
     // "Safer" and "may be close to ready" are both thresholds the review shares: the safety part counts only
     // with a deal-in gap of REVIEW_DANGER_GAP, and the threat only at LOOKS_READY.
     // A close call that a safety edge too small to name decided says so ("slightly less likely"): the Safer form.
+    // The Safer forms of a wait worth more differ only in how they end (`READY_HINTS`).
     const base = (key: string) =>
-      key.replace(/Ready$/, "").replace(/Quiet$/, "").replace(/^hint\.discard\.closeCallSafer$/, "hint.discard.closeCall");
+      key.replace(/^(hint\.discard\.saferWorthMoreReady)(Alone|Tie|Ahead)$/, "$1").replace(/Ready$/, "").replace(/Quiet$/, "").replace(/^hint\.discard\.closeCallSafer$/, "hint.discard.closeCall");
     let decisions = 0;
     let lasts = 0;
     const trades: Record<string, number> = {};
@@ -318,10 +329,15 @@ describe("the coach and the discard puzzles", () => {
                   : value > 0
                     ? KEY[largest]
                     : KEY.tieBreak;
-            expect(
-              base(key),
-              `${seed} step ${step}: ${x.discardReason}`,
-            ).toBe(expected);
+            // The fallback names no part: it is shown when the line for the part would not be true (the pays shown are
+            // the same, or the chances of winning are not about the same).
+            if (key === "hint.discard.fewerReadyAhead")
+              expect([KEY.value, "hint.discard.saferWorthMore", KEY.tieBreak], `${seed} step ${step}`).toContain(expected);
+            else
+              expect(
+                base(key),
+                `${seed} step ${step}: ${x.discardReason}`,
+              ).toBe(expected);
             if (key.startsWith("hint.discard.safer")) {
               expect(d.safety, `${seed} step ${step}`).toBeLessThan(e.safety);
               expect(

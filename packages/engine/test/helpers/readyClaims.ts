@@ -1,9 +1,12 @@
 /**
  * What each review line about two ready discards claims, checked clause by clause from the coach's raw numbers,
  * written separately from the conditions in `READY_LINES` (review.ts) so that a check does not merely repeat the
- * chooser. `test/review_lessons.test.ts` and `scripts/review-scan.ts` both run it on every line they see.
+ * chooser; and the same for the coach's hint for a ready tile that keeps fewer winning tiles (`READY_HINTS` in
+ * hints.ts). `test/review_lessons.test.ts` and `scripts/review-scan.ts` both run it on every line they see.
  */
 import {
+  likeliestReady,
+  LOOKS_READY,
   REVIEW_DANGER_GAP,
   READY_EVEN,
   tradeKind,
@@ -97,14 +100,18 @@ export function readyClaimFailures(s: GameState, seat: number, key: string, mine
       if (key === 'smallerWaitOften') need(top.winChance! > mine.winChance!, 'the coach’s tiles come more often');
       return bad;
     case 'asGood':
+    case 'asGoodSafer':
     case 'asGoodWider':
+    case 'asGoodWiderSafer':
       // "As good as the coach's": the coach's lead within a twentieth of its expected points, accepted by the puzzles,
-      // about as safe; asGood "about as many tiles" (95 to 105 percent), asGoodWider "more winning tiles".
+      // "about as safe" (within the gap either way) or, the Safer forms, "less likely to give another player a win";
+      // asGood "about as many tiles" (95 to 105 percent), asGoodWider "more winning tiles".
       need(top.score - mine.score <= READY_EVEN * product(top), 'the coach’s lead is within a twentieth');
       need(pz(mine) >= VALUE_TOLERANCE * pz(top), 'the puzzles accept the wait');
-      need(mine.danger - top.danger < REVIEW_DANGER_GAP, 'about as safe');
-      if (key === 'asGood') need(mine.acceptance >= 0.95 * top.acceptance && mine.acceptance <= 1.05 * top.acceptance, 'about as many tiles');
-      else need(mine.acceptance > 1.05 * top.acceptance, 'more winning tiles');
+      if (key.endsWith('Safer')) need(top.danger - mine.danger >= REVIEW_DANGER_GAP, 'less likely to give another player a win');
+      else need(Math.abs(mine.danger - top.danger) < REVIEW_DANGER_GAP, 'about as safe');
+      if (key.startsWith('asGoodWider')) need(mine.acceptance > 1.05 * top.acceptance, 'more winning tiles');
+      else need(mine.acceptance >= 0.95 * top.acceptance && mine.acceptance <= 1.05 * top.acceptance, 'about as many tiles');
       return bad;
     case 'readyFaster':
     case 'readyCountAhead':
@@ -184,5 +191,81 @@ export function readyClaimFailures(s: GameState, seat: number, key: string, mine
       }
       return bad;
     }
+  }
+}
+
+/**
+ * The clauses of an "as good as the coach's" line away from ready (`key` without its `review.discard.` prefix) that are
+ * false for the player's `mine` against the coach's `top`: "as close to ready", "about as many" improving tiles (95 to
+ * 105 percent of the coach's) or "more" (over 105 percent), and "about as safe" (the two chances of dealing in within
+ * REVIEW_DANGER_GAP either way) or, the Safer forms, "less likely to give another player a win". Empty for other keys.
+ */
+export function awayClaimFailures(key: string, mine: DiscardAdvice, top: DiscardAdvice): string[] {
+  if (!key.startsWith('asGood')) return [];
+  const bad: string[] = [];
+  const need = (ok: boolean, clause: string): void => {
+    if (!ok) bad.push(clause);
+  };
+  need((mine.rank ?? mine.shanten) === (top.rank ?? top.shanten), 'as close to ready');
+  if (key.startsWith('asGoodMore')) need(mine.acceptance > 1.05 * top.acceptance, 'more tiles that improve your hand');
+  else need(mine.acceptance >= 0.95 * top.acceptance && mine.acceptance <= 1.05 * top.acceptance, 'about as many tiles');
+  if (key.endsWith('Safer')) need(top.danger - mine.danger >= REVIEW_DANGER_GAP, 'less likely to give another player a win');
+  else need(Math.abs(mine.danger - top.danger) < REVIEW_DANGER_GAP, 'about as safe');
+  return bad;
+}
+
+/** The review line for the coach's own tile that says the same of the two edges as each coach's hint. */
+const SAME_AS_REVIEW: Record<string, string> = {
+  worthMoreReady: 'coachWorthMore',
+  saferWorthMoreReady: 'coachSaferWorthMore',
+  saferWorthMoreReadyAlone: 'coachSaferWorthMoreAlone',
+  saferWorthMoreReadyTie: 'coachSaferWorthMoreTie',
+};
+
+/**
+ * The clauses of the coach's hint `key` (without its `hint.discard.` prefix) for its ready tile `top` against the most
+ * efficient ready discard `eff` that are false; empty when every clause holds. Unknown keys fail.
+ */
+export function readyHintClaimFailures(s: GameState, seat: number, key: string, top: DiscardAdvice, eff: DiscardAdvice): string[] {
+  const bad: string[] = [];
+  const need = (ok: boolean, clause: string): void => {
+    if (!ok) bad.push(clause);
+  };
+  // "You keep fewer winning tiles"; "throwing X would wait on ...: N more" (or "would leave you more winning tiles").
+  need(top.shanten === 0 && eff.shanten === 0, 'both discards leave the hand ready');
+  need(eff.acceptance > top.acceptance, 'the efficient tile keeps more winning tiles');
+  const clearlySafer = eff.danger - top.danger >= REVIEW_DANGER_GAP;
+  const chancesEven = Math.abs(top.winChance! - eff.winChance!) <= READY_EVEN * Math.max(top.winChance!, eff.winChance!);
+  const review = SAME_AS_REVIEW[key];
+  if (review) return [...bad, ...readyClaimFailures(s, seat, review, top, top, eff)];
+  switch (key) {
+    case 'saferWorthMoreReadyAhead':
+      // "It is less likely to give another player a win, and a win is worth more"; "the coach's count puts this tile first".
+      need(clearlySafer, 'clearly safer');
+      need(top.winValue! > eff.winValue! && waitWorth(s, seat, top).points > waitWorth(s, seat, eff).points, 'a win pays more, as shown');
+      need(top.score >= eff.score, 'the coach’s count puts its tile first');
+      return bad;
+    case 'fewerReadyAhead':
+      need(top.score >= eff.score, 'the coach’s count puts its tile first');
+      return bad;
+    case 'saferReady':
+    case 'saferQuietReady':
+      // "It is the safer tile" / "less likely to give another player a win"; "an opponent may be close to ready".
+      need(clearlySafer, 'clearly safer');
+      need((likeliestReady(s, seat) >= LOOKS_READY) === (key === 'saferReady'), 'an opponent may be close to ready, or nobody is');
+      return bad;
+    case 'claimableReady':
+      // "The tiles you then need are easier to get from other players' discards": a higher claim-aware win chance.
+      need(top.winChance! > eff.winChance!, 'its winning tiles come more often');
+      return bad;
+    case 'closeCallReady':
+    case 'closeCallSaferReady':
+      // "Your chances are about the same either way", and "slightly less likely" or "the coach lets this one go first".
+      need(chancesEven, 'the chances of winning are within a twentieth');
+      if (key === 'closeCallSaferReady') need(top.danger < eff.danger && !clearlySafer, 'slightly safer');
+      need(top.score >= eff.score, 'the coach lets its tile go first');
+      return bad;
+    default:
+      return [...bad, 'no clauses for this line'];
   }
 }

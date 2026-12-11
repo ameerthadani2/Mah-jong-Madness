@@ -208,6 +208,18 @@ describe('the hand review keeps my mistakes', () => {
     expect(await keptAfterWrites()).toEqual([]);
   });
 
+  it('a hand the server refuses (the day’s review used on another phone) keeps nothing', async () => {
+    const s = await playedHand();
+    expect(keepableIds(s).length).toBeGreaterThan(0);
+    // The server's answer, not the phone's count, refuses it: a fresh wallet, nothing counted on this phone.
+    const asked = serveReviews({ status: 403, body: { error: 'review_daily_limit', message: 'used', used: 1, limit: 1, resetsAt: '2026-11-18T00:00:00.000Z' } });
+    await renderReview({ session: s, wallet: EMPTY_WALLET }, { signedIn: true });
+    expect(await screen.findByText('Daily review used')).toBeOnTheScreen();
+    expect(asked).toHaveLength(1);
+    expect(screen.queryByText(/^accuracy over/)).toBeNull();
+    expect(await keptAfterWrites()).toEqual([]);
+  });
+
   it('once the day’s review is used, a new hand keeps nothing', async () => {
     const s = await playedHand();
     expect(keepableIds(s).length).toBeGreaterThan(0);

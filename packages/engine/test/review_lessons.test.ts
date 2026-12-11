@@ -40,13 +40,17 @@ import {
   READY_EVEN,
   READY_LINES,
   readyFacts,
+  readyHintHolds,
   readyReasonHolds,
+  READY_HINTS,
   REVIEW_DANGER_GAP,
+  EFFICIENCY_REASON_KEYS,
+  worthFacts,
   reviewDecision,
   type GameState,
   type ReviewedMove,
 } from '../src/index';
-import { frequencyCount, readyClaimFailures } from './helpers/readyClaims';
+import { frequencyCount, readyClaimFailures, readyHintClaimFailures } from './helpers/readyClaims';
 import { setup } from './helpers/state';
 import { testLimit } from './helpers/timing';
 
@@ -338,6 +342,51 @@ describe('the review grades what the lessons teach as the player’s call', () =
     expect(ready.best).toEqual({ type: 'discard', tile: tileOf(s, 0, '1m') });
   });
 
+  it('away from ready, says "about as many" improving tiles up to 105 percent of the coach’s and "more" above it', () => {
+    // Step 4 of ccrv-3, seat 3: 3p keeps 28 improving tiles against the coach's 1m 27 (104 percent).
+    const s = playedTo('ccrv-3', 4);
+    const ranked = rankDiscards(s, 3, 'pro');
+    expect([kindInfo(ranked[0].kind).code, ranked[0].acceptance, ranked.find((o) => kindInfo(o.kind).code === '3p')!.acceptance]).toEqual(['1m', 27, 28]);
+    const near = throwing(s, 3, '3p');
+    expect([near.grade, near.reasonKey]).toEqual(['best', 'review.discard.asGood']);
+    expect(near.explanation).toBe('Discarding 三筒 was as good as the coach’s 一萬: as close to ready, with about as many tiles that improve your hand, and about as safe.');
+    expect(zh(near)).toBe('打 三筒 跟教練打 一萬 一樣好：離聽牌一樣近，進張差不多，也差不多安全。');
+    // Step 19 of ccrv-3, seat 1: 1m keeps 57 against the coach's 5m 52 (110 percent). Still best, but "more".
+    const t = playedTo('ccrv-3', 19);
+    const rt = rankDiscards(t, 1, 'pro');
+    expect([kindInfo(rt[0].kind).code, rt[0].acceptance, rt.find((o) => kindInfo(o.kind).code === '1m')!.acceptance]).toEqual(['5m', 52, 57]);
+    const more = throwing(t, 1, '1m');
+    expect([more.grade, more.reasonKey]).toEqual(['best', 'review.discard.asGoodMore']);
+    expect(more.explanation).toBe('Discarding 一萬 was as good as the coach’s 五萬: as close to ready, with more tiles that improve your hand, and about as safe.');
+    expect(zh(more)).toBe('打 一萬 跟教練打 五萬 一樣好：離聽牌一樣近，進張還比較多，也差不多安全。');
+  });
+
+  it('away from ready, says "about as safe" only within a point and "less likely to give another player a win" for a clearly safer tile', () => {
+    // Step 50 of vA-490, bots ka, seat 2: 9s keeps 5 improving tiles like the coach's 4s, at 0.9% against 6.8% by the
+    // coach's read. It used to be called "about as safe" (a reviewer's scan of 16,000 hands found 671 such lines).
+    const s = playedTo('vA-490', 50, 'ka');
+    const ranked = rankDiscards(s, 2, 'pro');
+    const nine = ranked.find((o) => kindInfo(o.kind).code === '9s')!;
+    expect([kindInfo(ranked[0].kind).code, ranked[0].acceptance, nine.acceptance]).toEqual(['4s', 5, 5]);
+    expect(ranked[0].danger - nine.danger).toBeGreaterThanOrEqual(REVIEW_DANGER_GAP);
+    const safer = throwing(s, 2, '9s');
+    expect([safer.grade, safer.reasonKey]).toEqual(['best', 'review.discard.asGoodSafer']);
+    expect(safer.explanation).toBe('Discarding 九條 was as good as the coach’s 四條: as close to ready, with about as many tiles that improve your hand, and less likely to give another player a win.');
+    expect(zh(safer)).toBe('打 九條 跟教練打 四條 一樣好：離聽牌一樣近，進張差不多，而且比較不會讓別人胡。');
+    // Step 36 of vA-309, seat 0: 9s keeps 10 against the coach's 5m 9, at 1.2% against 3.5%.
+    const t = playedTo('vA-309', 36, 'ka');
+    const more = throwing(t, 0, '9s');
+    expect([more.grade, more.reasonKey]).toEqual(['best', 'review.discard.asGoodMoreSafer']);
+    expect(more.explanation).toBe('Discarding 九條 was as good as the coach’s 五萬: as close to ready, with more tiles that improve your hand, and less likely to give another player a win.');
+    expect(zh(more)).toBe('打 九條 跟教練打 五萬 一樣好：離聽牌一樣近，進張還比較多，而且比較不會讓別人胡。');
+    // Between two ready waits the same: step 54 of p9a-64, seat 1, 8p keeps 4 winning tiles like the coach's W, at 0%
+    // against 1.2%.
+    const r = playedTo('p9a-64', 54);
+    const ready = throwing(r, 1, '8p');
+    expect([ready.grade, ready.reasonKey, ready.shantenActual, ready.shantenBest]).toEqual(['best', 'review.discard.asGoodSafer', 0, 0]);
+    expect(ready.explanation).toBe('Discarding 八筒 was as good as the coach’s 西: as close to ready, with about as many tiles that improve your hand, and less likely to give another player a win.');
+  });
+
   it('has no line that cannot be produced: the old "pushed" verdict is gone', () => {
     expect(ENGINE_REASON_KEYS['review.discard.pushed']).toBeUndefined();
     expect(ENGINE_REASON_KEYS['review.grade.choice'].en).toBe('Your call');
@@ -354,10 +403,10 @@ describe('two ready waits where the wait’s value and safety both count', () =>
     const h = hintFor(s, 0);
     expect(h.discardReasonKey).toBe('hint.discard.saferWorthMoreReady');
     expect(h.discardReason).toBe(
-      'Discard 一條 (1 Bamboo): you keep fewer winning tiles, but it is less likely to give another player a win, and a win is worth more. Waiting on 3 Bamboo ×3 (3 台 on a discard, 4 台 self-drawn), a win pays about 268 points on average; throwing 二條 (2 Bamboo) would wait on 1 Bamboo ×2 (2 台 on a discard, 3 台 self-drawn), 5 Bamboo ×2 (2 台 on a discard, 3 台 self-drawn): 1 more, but about 209 a win. Counting the chance of winning, what a win pays, the chance of dealing in, and which tile it lets go first when two are close, the coach’s count puts this tile first. (Each tile shows the 台 the table scores for a win on it, on another player’s discard and self-drawn; the points average the two, paid as the table pays.)',
+      'Discard 一條 (1 Bamboo): you keep fewer winning tiles, but it is less likely to give another player a win, and a win is worth more. Waiting on 3 Bamboo ×3 (3 台 on a discard, 4 台 self-drawn), a win pays about 268 points on average; throwing 二條 (2 Bamboo) would wait on 1 Bamboo ×2 (2 台 on a discard, 3 台 self-drawn), 5 Bamboo ×2 (2 台 on a discard, 3 台 self-drawn): 1 more, but about 209 a win. Neither the safer tile nor the bigger win alone would make up for the extra tiles; together they do. (Each tile shows the 台 the table scores for a win on it, on another player’s discard and self-drawn; the points average the two, paid as the table pays.)',
     );
     expect(hintZh(h)).toBe(
-      '打 一條：聽的張數比較少，但這張比較不會讓別人胡，胡了也比較大。聽 三條×3（3 台，自摸 4 台），胡了平均約 268 分；打 二條 會聽 一條×2（2 台，自摸 3 台）、五條×2（2 台，自摸 3 台），多 1 張，但平均約 209 分。把胡牌的機會、胡了能拿的分數、放槍的機會，以及兩張牌接近時先打哪張，都算進去，教練算出來是打這張最好。（每張牌列出胡別人打出的台數和自摸的台數；分數是兩種胡法照牌桌付法算出的平均。）',
+      '打 一條：聽的張數比較少，但這張比較不會讓別人胡，胡了也比較大。聽 三條×3（3 台，自摸 4 台），胡了平均約 268 分；打 二條 會聽 一條×2（2 台，自摸 3 台）、五條×2（2 台，自摸 3 台），多 1 張，但平均約 209 分。光是比較安全，或光是胡得比較大，都抵不過少聽的張數；兩者加起來才划算。（每張牌列出胡別人打出的台數和自摸的台數；分數是兩種胡法照牌桌付法算出的平均。）',
     );
     // Neither part alone keeps the coach's tile ahead.
     const ranked = rankDiscards(s, 0, 'pro');
@@ -365,6 +414,8 @@ describe('two ready waits where the wait’s value and safety both count', () =>
     const parts = tradeParts(d, e);
     expect(d.score - e.score - parts.value).toBeLessThanOrEqual(0);
     expect(d.score - e.score - parts.safety).toBeLessThanOrEqual(0);
+    // And together they do, without the tie-breaks: the hint and the review say the same.
+    expect(parts.speed + parts.value + parts.safety).toBeGreaterThan(0);
     const own = throwing(s, 0, '1s');
     expect([own.grade, own.reasonKey]).toEqual(['best', 'review.discard.coachSaferWorthMore']);
     const wide = throwing(s, 0, '2s');
@@ -620,6 +671,58 @@ describe('two ready waits where the wait’s value and safety both count', () =>
     expect(own.explanation).not.toContain('alone');
   });
 
+  it('ends the coach’s hint for a safer tile worth more on what the two edges did, as the review does', () => {
+    const hintAt = (seed: string, steps: number, bots: string, seat: number) => {
+      const s = playedTo(seed, steps, bots);
+      const ranked = rankDiscards(s, seat, 'pro');
+      const [top, eff] = [ranked[0], mostEfficient(ranked)];
+      const h = hintFor(s, seat);
+      const line = h.discardReasonKey!.replace('hint.discard.', '');
+      // The line's condition (`READY_HINTS`) and, apart from it, each clause (helpers/readyClaims.ts).
+      expect(readyHintHolds(line, worthFacts(s, seat, top, eff))).toBe(true);
+      expect(readyHintClaimFailures(s, seat, line, top, eff)).toEqual([]);
+      return { h, own: throwing(s, seat, kindInfo(top.kind).code), parts: tradeParts(top, eff), speedAtCoachs: (top.winChance! - eff.winChance!) * top.winValue! * (1 - eff.danger) };
+    };
+    const tail = (h: ReturnType<typeof hintFor>) => h.discardReason!.slice(h.discardReason!.indexOf(' a win. ') + 8);
+    const tailZh = (h: ReturnType<typeof hintFor>) => {
+      const t = formatEngineReason(h.discardReasonKey!, h.discardReasonParams!, 'zh-TW');
+      return t.slice(t.lastIndexOf('分。') + 2);
+    };
+    const NOTE = ' (Each tile shows the 台 the table scores for a win on it, on another player’s discard and self-drawn; the points average the two, paid as the table pays.)';
+    const NOTE_ZH = '（每張牌列出胡別人打出的台數和自摸的台數；分數是兩種胡法照牌桌付法算出的平均。）';
+
+    // Step 61 of ccrv-5, seat 0 (bots run): neither alone, together they do.
+    const a = hintAt('ccrv-5', 61, 'run', 0);
+    expect([a.h.discardReasonKey, a.own.reasonKey]).toEqual(['hint.discard.saferWorthMoreReady', 'review.discard.coachSaferWorthMore']);
+
+    // Step 72 of v5k-2534, seat 0 (bots c): safety alone makes up for the tiles, at either wait's value.
+    const b = hintAt('v5k-2534', 72, 'c', 0);
+    expect([b.h.discardReasonKey, b.own.reasonKey]).toEqual(['hint.discard.saferWorthMoreReadyAlone', 'review.discard.coachSaferWorthMoreAlone']);
+    expect(Math.min(b.parts.speed, b.speedAtCoachs) + b.parts.safety).toBeGreaterThan(0);
+    expect(tail(b.h)).toBe('Even one of the two alone, the safer tile or the bigger win, would make up for the extra tiles.' + NOTE);
+    expect(tailZh(b.h)).toBe('光靠其中一項（比較安全，或胡得比較大），就已經抵得過少聽的張數。' + NOTE_ZH);
+
+    // Step 48 of w6a-10, seat 3 (bots k): the two together fall short, and the tie-breaks make up the rest.
+    const c = hintAt('w6a-10', 48, 'k', 3);
+    expect([c.h.discardReasonKey, c.own.reasonKey]).toEqual(['hint.discard.saferWorthMoreReadyTie', 'review.discard.coachSaferWorthMoreTie']);
+    expect(c.parts.speed + c.parts.value + c.parts.safety).toBeLessThanOrEqual(0);
+    expect(c.parts.tieBreak).toBeGreaterThan(0);
+    expect(tail(c.h)).toBe(
+      'Neither the safer tile nor the bigger win alone, nor the two together, would make up for the extra tiles; the coach’s order for close tiles, which also lets this tile go first, makes up the rest.' + NOTE,
+    );
+    expect(tailZh(c.h)).toBe('光是比較安全，或光是胡得比較大，甚至兩者加起來，都還抵不過少聽的張數；兩張牌接近時教練本來也先打這張，這一點補足了差距。' + NOTE_ZH);
+
+    // Step 45 of w6a-2949, seat 0 (bots k): one edge is enough at one wait's value only, so the hint ends on what
+    // always holds, as the review's coachReadyAhead does.
+    const d = hintAt('w6a-2949', 45, 'k', 0);
+    expect([d.h.discardReasonKey, d.own.reasonKey]).toEqual(['hint.discard.saferWorthMoreReadyAhead', 'review.discard.coachReadyAhead']);
+    expect(d.parts.speed + d.parts.safety).toBeGreaterThan(0);
+    expect(d.speedAtCoachs + d.parts.safety).toBeLessThanOrEqual(0);
+    expect(tail(d.h)).toBe('Counting the chance of winning, what a win pays, the chance of dealing in, and which tile it lets go first when two are close, the coach’s count puts this tile first.' + NOTE);
+    expect(tailZh(d.h)).toBe('把胡牌的機會、胡了能拿的分數、放槍的機會，以及兩張牌接近時先打哪張，都算進去，教練算出來是打這張最好。' + NOTE_ZH);
+    expect(d.h.discardReason).not.toContain('alone');
+  });
+
   it('does not say the coach’s wait is worth more when the pays it shows are the same', () => {
     // Step 41 of v5k-4948, seat 2: the coach's 7s wait is worth 202.4 a win against 202.0 for the efficient 8s, both
     // shown as about 174 points.
@@ -629,6 +732,15 @@ describe('two ready waits where the wait’s value and safety both count', () =>
     expect([kindInfo(top.kind).code, kindInfo(eff.kind).code]).toEqual(['7s', '8s']);
     expect(waitWorth(s, 2, top).points).toBe(waitWorth(s, 2, eff).points);
     expect(throwing(s, 2, '7s').reasonKey).toBe('review.discard.coachReadyAhead');
+    // The coach's hint used to say "a win is worth more" here too; it now says neither edge.
+    const h = hintFor(s, 2);
+    expect(h.discardReasonKey).toBe('hint.discard.fewerReadyAhead');
+    expect(h.discardReason).toBe(
+      'Discard 七條 (7 Bamboo): you keep fewer winning tiles. Waiting on 8 Bamboo ×2 (0 台 on a discard, 1 台 self-drawn), East Wind ×2 (1 台 on a discard, 2 台 self-drawn), a win pays about 174 points on average; throwing 八條 (8 Bamboo) would wait on 6 Bamboo ×4 (0 台 on a discard, 1 台 self-drawn), 9 Bamboo ×1 (0 台 on a discard, 1 台 self-drawn): 1 more, at about 174 a win. Counting the chance of winning, what a win pays, the chance of dealing in, and which tile it lets go first when two are close, the coach’s count puts this tile first. (Each tile shows the 台 the table scores for a win on it, on another player’s discard and self-drawn; the points average the two, paid as the table pays.)',
+    );
+    expect(formatEngineReason(h.discardReasonKey!, h.discardReasonParams!, 'zh-TW')).toBe(
+      '打 七條：聽的張數比較少。聽 八條×2（0 台，自摸 1 台）、東×2（1 台，自摸 2 台），胡了平均約 174 分；打 八條 會聽 六條×4（0 台，自摸 1 台）、九條×1（0 台，自摸 1 台），多 1 張，平均約 174 分。把胡牌的機會、胡了能拿的分數、放槍的機會，以及兩張牌接近時先打哪張，都算進去，教練算出來是打這張最好。（每張牌列出胡別人打出的台數和自摸的台數；分數是兩種胡法照牌桌付法算出的平均。）',
+    );
   });
 
   it('calls a wider ready wait that is as good as the coach’s by its count “more winning tiles”, not “about as many”', () => {
@@ -646,15 +758,22 @@ describe('two ready waits where the wait’s value and safety both count', () =>
     // The English app names both tiles in English, as for asGood (apps/mobile reviewText.ts).
   });
 
-  it('still gives the close-call line between two ready waits when neither the wait’s value nor safety was needed', () => {
-    // Rare once each ready wait is valued on its own (1 of 171 ready trades in 3,000 hands of prefix rfx): step 41
-    // of rfx-2579, seat 0. The two waits are worth almost the same, and the tie-breaks are the largest part.
+  it('does not say the chances are about the same between two ready waits when they differ by more than a twentieth', () => {
+    // Step 41 of rfx-2579, seat 0: the two waits are worth almost the same and the tie-breaks are the largest part of
+    // the coach's lead (`tradeKind` 'closeCall'), but its 1p wins 45.7 percent of the time against 42.5 for 中 (Red
+    // Dragon), more than a twentieth apart. The hint said "your chances are about the same either way"; it now says
+    // what the review's coachReadyAhead says.
     const s = playedTo('rfx-2579', 41);
+    const ranked = rankDiscards(s, 0, 'pro');
+    const [top, eff] = [ranked[0], mostEfficient(ranked)];
+    expect(tradeKind(top, eff)).toBe('closeCall');
+    expect(top.winChance! - eff.winChance!).toBeGreaterThan(READY_EVEN * top.winChance!);
     const h = hintFor(s, 0);
-    expect(h.discardReasonKey).toBe('hint.discard.closeCallReady');
+    expect(h.discardReasonKey).toBe('hint.discard.fewerReadyAhead');
     expect(h.discardReason).toBe(
-      'Discard 一筒 (1 Dot): counting the tiles other players’ discards can bring, your chances are about the same either way, and between two tiles this close the coach lets this one go first. Throwing 中 (Red Dragon) instead would leave you more winning tiles (1 more).',
+      'Discard 一筒 (1 Dot): you keep fewer winning tiles. Waiting on Red Dragon ×3 (2 台 on a discard, 3 台 self-drawn), a win pays about 193 points on average; throwing 中 (Red Dragon) would wait on 2 Dot ×4 (1 台 on a discard, 2 台 self-drawn): 1 more, at about 193 a win. Counting the chance of winning, what a win pays, the chance of dealing in, and which tile it lets go first when two are close, the coach’s count puts this tile first. (Each tile shows the 台 the table scores for a win on it, on another player’s discard and self-drawn; the points average the two, paid as the table pays.)',
     );
+    expect(throwing(s, 0, '1p').reasonKey).toBe('review.discard.coachReadyAhead');
   });
 });
 
@@ -698,7 +817,9 @@ describe('every review line between two ready waits gives a reason the coach’s
    * whose condition or clauses failed (docs/ARCHITECTURE.md gives the counts).
    *
    * The hands: four Club bots (seeds run0 to run3, as `playedTo`), `ccrv-0` to `ccrv-299`, and the later hands of
-   * `ccrv-300` to `ccrv-5999` where an earlier scan of all 6,000 found one of the rarer lines.
+   * `ccrv-300` to `ccrv-5999` where an earlier scan of all 6,000 found one of the rarer lines. At the same positions it
+   * checks the coach's hint for its ready tile where it traded winning tiles: a line of `READY_HINTS` (hints.ts), whose
+   * condition holds, and each of its clauses apart from the table (`readyHintClaimFailures`).
    */
   const LATER = [
     340, 391, 395, 408, 542, 590, 596, 667, 756, 918, 932, 951, 1443, 1609, 1716, 1815, 1851, 2061, 2179, 2365, 2612, 2681, 3588, 3595, 3657, 3813, 4036, 4243, 4481, 4487,
@@ -716,11 +837,14 @@ describe('every review line between two ready waits gives a reason the coach’s
    * a wider wait called "about as many" tiles (v5k-172).
    */
   const OTHER_C = ['v5k-12587', 'v5k-2534', 'v5k-4948', 'v5k-172'];
+  /** Bots seeded `k0` to `k3`: one edge enough at one wait's value only (w6a-2949), the tie-breaks making up the rest (w6a-10). */
+  const OTHER_K = ['w6a-10', 'w6a-2949'];
   const HANDS: Array<[string, string]> = [
     ...Array.from({ length: 300 }, (_, i): [string, string] => [`ccrv-${i}`, 'run']),
     ...LATER.map((h): [string, string] => [`ccrv-${h}`, 'run']),
     ...OTHER.map((h): [string, string] => [h, 'run']),
     ...OTHER_C.map((h): [string, string] => [h, 'c']),
+    ...OTHER_K.map((h): [string, string] => [h, 'k']),
   ];
   it('in every case found, for each line that states why', () => {
     const seen: Record<string, number> = {};
@@ -732,6 +856,20 @@ describe('every review line between two ready waits gives a reason the coach’s
           const ranked = rankDiscards(s, seat, 'pro');
           const top = ranked[0];
           if (top && top.shanten === 0) {
+            // The coach's hint, when it says what its ready tile traded winning tiles for: a line of READY_HINTS whose
+            // condition holds, and each of its clauses, checked apart from the table.
+            const eff = mostEfficient(ranked);
+            const hint = hintFor(s, seat);
+            const hintKey = hint.discardReasonKey;
+            if (hintKey && hintKey !== 'hint.discard.lastDiscard' && !(EFFICIENCY_REASON_KEYS as readonly string[]).includes(hintKey)) {
+              const line = hintKey.replace('hint.discard.', '');
+              const at = `${h} step ${step} seat ${seat} hint`;
+              seen[`hint:${line}`] = (seen[`hint:${line}`] ?? 0) + 1;
+              expect(Object.keys(READY_HINTS), at).toContain(line);
+              expect(hint.bestDiscard?.kind, at).toBe(top.kind);
+              expect(readyHintHolds(line, worthFacts(s, seat, top, eff)), at).toBe(true);
+              expect(readyHintClaimFailures(s, seat, line, top, eff), at).toEqual([]);
+            }
             for (const mine of ranked) {
               if (mine.shanten !== 0) continue;
               const m = reviewDecision(s, seat, { type: 'discard', tile: mine.tile });
@@ -741,7 +879,6 @@ describe('every review line between two ready waits gives a reason the coach’s
               const at = `${h} step ${step} seat ${seat} ${kindInfo(mine.kind).code}`;
               // Every line between two ready discards has a condition in READY_LINES, and it holds.
               expect(Object.keys(READY_LINES), at).toContain(key);
-              const eff = mostEfficient(ranked);
               expect(readyReasonHolds(key, mine.kind === top.kind ? readyFacts(s, seat, top, eff) : readyFacts(s, seat, top, mine)), at).toBe(true);
               // What the sentence claims, checked clause by clause apart from the table (helpers/readyClaims.ts).
               expect(readyClaimFailures(s, seat, key, mine, top, eff), at).toEqual([]);
@@ -758,25 +895,26 @@ describe('every review line between two ready waits gives a reason the coach’s
       }
     }
     expect(seen).toEqual({
-      asGood: 82,
+      asGood: 80,
+      asGoodSafer: 3,
       asGoodWider: 1,
-      lessAcceptance: 313,
-      lessSafe: 571,
-      lessSafeQuiet: 70,
+      lessAcceptance: 321,
+      lessSafe: 581,
+      lessSafeQuiet: 71,
       coachWorthMore: 28,
       coachSaferWorthMore: 4,
       coachSaferWorthMoreAlone: 2,
-      coachSaferWorthMoreTie: 1,
+      coachSaferWorthMoreTie: 2,
       coachSafer: 10,
       coachClaimable: 4,
-      coachReadyAhead: 1,
+      coachReadyAhead: 2,
       widerWait: 9,
       widerWaitAsMuch: 10,
       widerWaitAsMuchClose: 2,
       widerWaitAsMuchCloseSafer: 1,
       widerWaitSmaller: 4,
-      widerWaitLessSafe: 6,
-      widerWaitLessSafeTie: 1,
+      widerWaitLessSafe: 7,
+      widerWaitLessSafeTie: 2,
       widerWaitLessSafeValue: 10,
       valueWait: 24,
       smallerWait: 21,
@@ -785,6 +923,15 @@ describe('every review line between two ready waits gives a reason the coach’s
       readyClose: 15,
       readyCloseSafer: 2,
       readyCloseBoth: 1,
+      // The coach's hint for its ready tile, where it traded winning tiles.
+      'hint:worthMoreReady': 28,
+      'hint:saferWorthMoreReady': 4,
+      'hint:saferWorthMoreReadyAlone': 2,
+      'hint:saferWorthMoreReadyTie': 2,
+      'hint:saferWorthMoreReadyAhead': 1,
+      'hint:saferReady': 10,
+      'hint:claimableReady': 4,
+      'hint:fewerReadyAhead': 1,
     });
   }, testLimit(120_000));
 });

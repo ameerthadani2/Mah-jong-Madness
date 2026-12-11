@@ -10,8 +10,12 @@
 import { coachAction, COACH_SKILL, currentShanten, honourTai, rankDiscards, shantenAfterClaim, type DiscardAdvice } from './bot';
 import { applyAction, dealFromSnapshot, legalActions, sameAction, type Action, type GameState, type LoggedAction, type MatchSnapshot } from './game';
 import {
+  bothReady,
+  chancesEven,
   claimNames,
   closeCallSafer,
+  COACH_WORTH_LINES,
+  coachFewer,
   describeKind,
   efficientDiscard,
   fillTemplate,
@@ -20,15 +24,18 @@ import {
   likeliestReady,
   LOOKS_READY,
   mostEfficient,
+  paysMore,
   percent,
+  READY_EVEN,
   REVIEW_DANGER_GAP,
   shownTai,
   tradeKind,
-  tradeParts,
   waitWorth,
   worthMore,
+  worthFacts,
   worthParams,
   type Reason,
+  type WorthFacts,
   type ReasonLocale,
   type ReasonParams,
   type ReasonTemplate,
@@ -147,7 +154,8 @@ export const REVIEW_REASON_KEYS = {
     en: 'Discarding %{actualName} was the coach’s choice, in a close call with %{effName}: counting the tiles other players’ discards can bring, your chances were about the same either way, and %{actualName} was slightly less likely to deal in.',
     'zh-TW': '打 %{actualName} 跟教練的選擇一樣，跟打 %{effName} 差不多：把別人打出的牌也算進去，兩種打法的機會差不多，而 %{actualName} 稍微比較不會放槍。',
   },
-  // Another tile than the coach's, as close to ready, within 5 percent of its improving tiles and about as safe; when
+  // Another tile than the coach's, as close to ready, from 95 to 105 percent of its improving tiles and about as safe
+  // (the two chances of dealing in within REVIEW_DANGER_GAP of each other, either way); when
   // both leave the hand ready, also from 95 to 105 percent of its winning tiles, within READY_EVEN in expected points
   // and accepted by the value puzzles' count (`READY_LINES` asGood).
   'review.discard.asGood': {
@@ -159,6 +167,27 @@ export const REVIEW_REASON_KEYS = {
   'review.discard.asGoodWider': {
     en: 'Discarding %{actualName} was as good as the coach’s %{bestName}: your hand stays ready with more winning tiles, and %{actualName} is about as safe. The coach puts its own tile first, but by its count the difference is small.',
     'zh-TW': '打 %{actualName} 跟教練打 %{bestName} 一樣好：一樣聽牌，聽的張數還比較多，也差不多安全。教練把自己那張排在前面，但照它的算法差別很小。',
+  },
+  // The same two lines when the player's tile is at least REVIEW_DANGER_GAP less likely to deal in than the coach's
+  // (`READY_LINES` asGoodSafer and asGoodWiderSafer between two ready discards): "about as safe" only within the gap.
+  'review.discard.asGoodSafer': {
+    en: 'Discarding %{actualName} was as good as the coach’s %{bestName}: as close to ready, with about as many tiles that improve your hand, and less likely to give another player a win.',
+    'zh-TW': '打 %{actualName} 跟教練打 %{bestName} 一樣好：離聽牌一樣近，進張差不多，而且比較不會讓別人胡。',
+  },
+  'review.discard.asGoodWiderSafer': {
+    en: 'Discarding %{actualName} was as good as the coach’s %{bestName}: your hand stays ready with more winning tiles, and %{actualName} is less likely to give another player a win. The coach puts its own tile first, but by its count the difference is small.',
+    'zh-TW': '打 %{actualName} 跟教練打 %{bestName} 一樣好：一樣聽牌，聽的張數還比較多，而且比較不會讓別人胡。教練把自己那張排在前面，但照它的算法差別很小。',
+  },
+  // Away from ready, another tile than the coach's, as close to ready, within REVIEW_DANGER_GAP of its chance of dealing
+  // in and with more than 105 percent of the coach's improving tiles (graded best, as asGood): "more", not "about as
+  // many"; asGoodMoreSafer when the player's tile is at least REVIEW_DANGER_GAP less likely to deal in.
+  'review.discard.asGoodMore': {
+    en: 'Discarding %{actualName} was as good as the coach’s %{bestName}: as close to ready, with more tiles that improve your hand, and about as safe.',
+    'zh-TW': '打 %{actualName} 跟教練打 %{bestName} 一樣好：離聽牌一樣近，進張還比較多，也差不多安全。',
+  },
+  'review.discard.asGoodMoreSafer': {
+    en: 'Discarding %{actualName} was as good as the coach’s %{bestName}: as close to ready, with more tiles that improve your hand, and less likely to give another player a win.',
+    'zh-TW': '打 %{actualName} 跟教練打 %{bestName} 一樣好：離聽牌一樣近，進張還比較多，而且比較不會讓別人胡。',
   },
   // At least REVIEW_DANGER_GAP likelier to deal in: the first form when the coach's read of some opponent reached
   // LOOKS_READY, the Quiet form otherwise.
@@ -499,67 +528,36 @@ export function valuePuzzleCount(s: GameState, seat: number, d: DiscardAdvice): 
 }
 
 /**
- * Two ready waits "come out about even" by the coach's count (the chance of winning times what a win pays) when the
- * two products differ by at most this share of the larger; and the review calls another ready tile "as good as" the
- * coach's only when the coach's lead in expected points is at most this share of what its own wait is expected to win
- * (`READY_LINES` asGood). One twentieth.
- */
-export const READY_EVEN = 0.05;
-
-/**
  * The coach's numbers for two discards at the same distance that leave the hand ready, from which the review's lines
  * about them are chosen (`READY_LINES`): `top` is the coach's tile, `other` the player's, or, for a line about the
- * coach's own tile, the most efficient one (`mostEfficient`).
+ * coach's own tile, the most efficient one (`mostEfficient`). The coach's hint reads the same `WorthFacts` (hints.ts).
  */
-export interface ReadyFacts {
-  top: DiscardAdvice;
-  other: DiscardAdvice;
-  /** What a win on each wait pays on average, rounded, as the line shows it (`waitWorth`). */
-  paysTop: number;
-  paysOther: number;
+export interface ReadyFacts extends WorthFacts {
   /** The Keep the 台 puzzles' count of each wait (`valuePuzzleCount`). */
   puzzleTop: number;
   puzzleOther: number;
   /** Each wait's live winning tiles weighted by how often each comes (`ReadyWait.weight`), times what a win on each pays. */
   freqTop: number;
   freqOther: number;
-  /** `tradeParts(top, other)`, `tradeKind(top, other)`, and the coach's lead in expected points (`top.score - other.score`). */
-  parts: ReturnType<typeof tradeParts>;
-  kind: ReturnType<typeof tradeKind>;
-  lead: number;
-  /** The other tile is at least REVIEW_DANGER_GAP likelier to deal in; the coach's read puts some opponent at LOOKS_READY. */
+  /** The other tile is at least REVIEW_DANGER_GAP likelier to deal in. */
   riskier: boolean;
-  looked: boolean;
 }
 
 /** The facts `READY_LINES` reads, for the coach's `top` and the `other` ready discard. */
 export function readyFacts(s: GameState, seat: number, top: DiscardAdvice, other: DiscardAdvice): ReadyFacts {
   const freq = (d: DiscardAdvice): number => waitWorth(s, seat, d).waits.reduce((a, w) => a + w.weight * w.points, 0);
   return {
-    top,
-    other,
-    paysTop: waitWorth(s, seat, top).points,
-    paysOther: waitWorth(s, seat, other).points,
+    ...worthFacts(s, seat, top, other),
     puzzleTop: valuePuzzleCount(s, seat, top),
     puzzleOther: valuePuzzleCount(s, seat, other),
     freqTop: freq(top),
     freqOther: freq(other),
-    parts: tradeParts(top, other),
-    kind: tradeKind(top, other),
-    lead: top.score - other.score,
     riskier: other.danger - top.danger >= REVIEW_DANGER_GAP,
-    looked: likeliestReady(s, seat) >= LOOKS_READY,
   };
 }
 
 /** The coach's chance of winning times what a win pays, for a ready discard. */
 const product = (d: DiscardAdvice): number => (d.winChance ?? 0) * (d.winValue ?? 0);
-const bothReady = (f: ReadyFacts): boolean => distanceOf(f.top) === 0 && distanceOf(f.other) === 0;
-/** A win on `a`'s wait pays more than on `b`'s, as the coach counts it and as the line shows it. */
-const paysMore = (f: ReadyFacts, coachsMore: boolean): boolean =>
-  coachsMore
-    ? (f.top.winValue ?? 0) > (f.other.winValue ?? 0) && f.paysTop > f.paysOther
-    : (f.other.winValue ?? 0) > (f.top.winValue ?? 0) && f.paysOther > f.paysTop;
 const accepts = (f: ReadyFacts): boolean => f.puzzleOther >= VALUE_TOLERANCE * f.puzzleTop;
 const productAhead = (f: ReadyFacts): boolean => product(f.top) > product(f.other);
 /** The two products come out about even: they differ by at most READY_EVEN of the larger. */
@@ -581,23 +579,12 @@ const valueKept = (f: ReadyFacts): boolean => bothReady(f) && f.top.acceptance >
 /** About as many winning tiles as the coach's (at least 95 percent, no more), but a smaller win. */
 const smallerKept = (f: ReadyFacts): boolean =>
   bothReady(f) && f.other.acceptance <= f.top.acceptance && f.other.acceptance >= 0.95 * f.top.acceptance && paysMore(f, true);
-/** The coach's own tile keeps fewer winning tiles than the most efficient (`other`). */
-const coachFewer = (f: ReadyFacts): boolean => bothReady(f) && f.other.acceptance > f.top.acceptance;
-/** The coach's own tile, with fewer winning tiles, is clearly safer and its wait pays more, both needed (`tradeKind`). */
-const coachSaferValue = (f: ReadyFacts): boolean =>
-  coachFewer(f) && f.kind === 'saferValue' && paysMore(f, true) && f.other.danger - f.top.danger >= REVIEW_DANGER_GAP;
-/**
- * The speed part of the coach's lead over the other tile at whichever wait's value makes it cost more: `tradeParts`
- * counts it at the other tile's value of a win, and here it is also counted at the coach's own.
- */
-const speedAtEither = (f: ReadyFacts): number => {
-  const atCoachs = ((f.top.winChance ?? 0) - (f.other.winChance ?? 0)) * (f.top.winValue ?? 0) * (1 - f.other.danger);
-  return Math.min(f.parts.speed, atCoachs);
-};
 /** About as many winning tiles as the coach's: from 95 to 105 percent. */
 const aboutAsMany = (f: ReadyFacts): boolean => f.other.acceptance >= 0.95 * f.top.acceptance && f.other.acceptance <= 1.05 * f.top.acceptance;
 /** The other tile is as good as the coach's by the coach's count: not clearly less safe, the coach's lead within READY_EVEN of its expected win, and accepted by the puzzles. */
 const asGoodByCount = (f: ReadyFacts): boolean => bothReady(f) && !f.riskier && f.lead <= READY_EVEN * product(f.top) && accepts(f);
+/** The other tile is at least REVIEW_DANGER_GAP less likely to deal in than the coach's: "less likely to give another player a win". */
+const clearlySafer = (f: ReadyFacts): boolean => f.top.danger - f.other.danger >= REVIEW_DANGER_GAP;
 
 /**
  * Every review line about two discards that leave the hand ready, with the condition under which what it says is true
@@ -608,31 +595,8 @@ const asGoodByCount = (f: ReadyFacts): boolean => bothReady(f) && !f.riskier && 
 export const READY_LINES = {
   // The coach's own tile (`other` is the most efficient): what it traded winning tiles for, as `tradeKind` names it.
   best: (f: ReadyFacts) => bothReady(f) && f.top.acceptance >= 0.9 * f.other.acceptance,
-  // "The wait after it is worth more": a win pays more by the coach's count and by the rounded points the line shows.
-  coachWorthMore: (f: ReadyFacts) => coachFewer(f) && f.kind === 'value' && paysMore(f, true),
-  // "Neither edge alone would have made up for the extra tiles; together they did": both needed (`tradeKind`), each
-  // edge alone with the speed part falls short (speed + value, which is the difference of the two products and so the
-  // same however the waits are valued, and speed + safety), and the two with the speed part, without the tie-breaks,
-  // keep it ahead.
-  coachSaferWorthMore: (f: ReadyFacts) =>
-    coachSaferValue(f) &&
-    f.parts.speed + f.parts.value <= 0 &&
-    f.parts.speed + f.parts.safety <= 0 &&
-    f.parts.speed + f.parts.value + f.parts.safety > 0,
-  // "One of these edges alone would have made up for the extra tiles", however the waits are valued: speed + value is
-  // positive (the difference of the two products, the same at either wait's value), or safety makes up for the lost
-  // speed with that speed counted at either wait's value (`speedAtEither`, the costlier of the two). Where one edge is
-  // enough at one value only, no line about the edges alone is shown: the choice falls through to coachReadyAhead.
-  coachSaferWorthMoreAlone: (f: ReadyFacts) =>
-    coachSaferValue(f) && f.parts.value > 0 && f.parts.safety > 0 && (f.parts.speed + f.parts.value > 0 || speedAtEither(f) + f.parts.safety > 0),
-  // "Neither edge alone, nor the two together ...; the coach's order for close tiles made up the rest."
-  coachSaferWorthMoreTie: (f: ReadyFacts) =>
-    coachSaferValue(f) &&
-    f.parts.value > 0 &&
-    f.parts.safety > 0 &&
-    f.parts.tieBreak > 0 &&
-    f.parts.speed + f.parts.value + f.parts.safety <= 0 &&
-    f.lead > 0,
+  // What a wait worth more did, alone or with the safety edge: the same conditions the coach's hint uses (hints.ts).
+  ...COACH_WORTH_LINES,
   coachSafer: (f: ReadyFacts) => coachFewer(f) && f.kind === 'safer' && f.other.danger - f.top.danger >= REVIEW_DANGER_GAP,
   coachClaimable: (f: ReadyFacts) => coachFewer(f) && f.kind === 'claimable' && oftener(f),
   // "Your chances were about the same either way": the two chances of winning within READY_EVEN of the larger.
@@ -641,19 +605,23 @@ export const READY_LINES = {
     f.kind === 'closeCall' &&
     closeCallSafer(f.top, f.other) &&
     f.top.danger < f.other.danger &&
-    Math.abs((f.top.winChance ?? 0) - (f.other.winChance ?? 0)) <= READY_EVEN * Math.max(f.top.winChance ?? 0, f.other.winChance ?? 0),
+    chancesEven(f),
   coachClose: (f: ReadyFacts) =>
     coachFewer(f) &&
     f.kind === 'closeCall' &&
     !closeCallSafer(f.top, f.other) &&
-    Math.abs((f.top.winChance ?? 0) - (f.other.winChance ?? 0)) <= READY_EVEN * Math.max(f.top.winChance ?? 0, f.other.winChance ?? 0),
+    chancesEven(f),
   coachReadyAhead: (f: ReadyFacts) => coachFewer(f) && f.lead >= 0,
 
   // The player's tile. "As good as the coach's": about as many winning tiles, not clearly less safe, the coach's lead in
   // expected points at most READY_EVEN of what its own wait is expected to win, and the value puzzles accept the wait.
-  asGood: (f: ReadyFacts) => asGoodByCount(f) && aboutAsMany(f),
+  // "About as safe": the two chances of dealing in within REVIEW_DANGER_GAP either way; the Safer forms when the
+  // player's tile is clearly less likely to deal in.
+  asGood: (f: ReadyFacts) => asGoodByCount(f) && aboutAsMany(f) && !clearlySafer(f),
+  asGoodSafer: (f: ReadyFacts) => asGoodByCount(f) && aboutAsMany(f) && clearlySafer(f),
   // The same with more winning tiles than the coach's (over 105 percent), which the coach turned down by a small margin.
-  asGoodWider: (f: ReadyFacts) => asGoodByCount(f) && f.other.acceptance > 1.05 * f.top.acceptance,
+  asGoodWider: (f: ReadyFacts) => asGoodByCount(f) && f.other.acceptance > 1.05 * f.top.acceptance && !clearlySafer(f),
+  asGoodWiderSafer: (f: ReadyFacts) => asGoodByCount(f) && f.other.acceptance > 1.05 * f.top.acceptance && clearlySafer(f),
   // The wider wait, left to the player: the puzzles' count puts it from nine tenths to just under the coach's, and the
   // coach "judged that worth more": its product is higher.
   widerWait: (f: ReadyFacts) => widerKept(f) && !f.riskier && accepts(f) && f.puzzleOther < f.puzzleTop && productAhead(f),
@@ -740,12 +708,15 @@ function readyLine(f: ReadyFacts): { grade: MoveGrade; line: ReadyLine } {
   const nearly = accRatio >= 0.95;
   if (valueKept(f) && accepts(f)) {
     if (nearly && READY_LINES.asGood(f)) return { grade: 'best', line: 'asGood' };
+    if (nearly && READY_LINES.asGoodSafer(f)) return { grade: 'best', line: 'asGoodSafer' };
     return { grade: 'choice', line: firstHolding([f.puzzleOther >= f.puzzleTop ? 'valueWaitAsMuch' : 'valueWait', ...FALLBACKS], f) };
   }
   if (smallerKept(f) && !accepts(f)) return { grade: 'good', line: firstHolding(['smallerWaitOften', 'smallerWait'], f) };
   if (nearly) {
     if (READY_LINES.asGood(f)) return { grade: 'best', line: 'asGood' };
+    if (READY_LINES.asGoodSafer(f)) return { grade: 'best', line: 'asGoodSafer' };
     if (READY_LINES.asGoodWider(f)) return { grade: 'best', line: 'asGoodWider' };
+    if (READY_LINES.asGoodWiderSafer(f)) return { grade: 'best', line: 'asGoodWiderSafer' };
     return { grade: 'good', line: firstHolding(FALLBACKS, f) };
   }
   return { grade: lessGrade, line: 'lessAcceptance' };
@@ -758,7 +729,7 @@ function coachReadyLine(f: ReadyFacts): ReadyLine {
 
 /** The lines that name both waits and what each pays (`worthParams`). */
 const WAIT_LINES: ReadonlySet<string> = new Set(
-  (Object.keys(READY_LINES) as ReadyLine[]).filter((l) => !['best', 'asGood', 'asGoodWider', 'lessSafe', 'lessSafeQuiet', 'lessAcceptance', 'coachSafer', 'coachClaimable', 'coachCloseSafer', 'coachClose'].includes(l)),
+  (Object.keys(READY_LINES) as ReadyLine[]).filter((l) => !['best', 'asGood', 'asGoodSafer', 'asGoodWider', 'asGoodWiderSafer', 'lessSafe', 'lessSafeQuiet', 'lessAcceptance', 'coachSafer', 'coachClaimable', 'coachCloseSafer', 'coachClose'].includes(l)),
 );
 
 /** The lowest chance of dealing in among `ranked`. */
@@ -872,7 +843,14 @@ function gradeMove(s: GameState, seat: number, actual: Action, n: number): Revie
     const foldMiss = !lesson && dDist > 0 && distanceOf(top) >= 2 && looked;
     let key: ReviewReasonKey;
     if (ready) key = `review.discard.${ready.line}`;
-    else if (grade === 'best' && mine.kind !== top.kind) key = 'review.discard.asGood';
+    // Away from ready: "about as many" improving tiles only up to 105 percent of the coach's, as between two ready waits,
+    // and "about as safe" only when the two chances of dealing in are within REVIEW_DANGER_GAP of each other; a tile at
+    // least that much safer than the coach's gets the Safer form. Judged on steps, improving tiles and safety, not on
+    // the coach's expected points, which it computes only between two ready waits.
+    else if (grade === 'best' && mine.kind !== top.kind) {
+      const safer = top.danger - mine.danger >= REVIEW_DANGER_GAP;
+      key = accRatio > 1.05 ? (safer ? 'review.discard.asGoodMoreSafer' : 'review.discard.asGoodMore') : safer ? 'review.discard.asGoodSafer' : 'review.discard.asGood';
+    }
     else if (grade === 'best' && !coachOwn) key = 'review.discard.best';
     else if (coachLine) key = `review.discard.${coachLine}`;
     else if (grade === 'best') {
